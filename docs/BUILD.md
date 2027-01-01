@@ -8,7 +8,7 @@
 
 ```sh
 mkdir -p ~/mipad && cd ~/mipad
-git clone https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos source
+git clone https://github.com/menglilongxia/xiaomi-pad-6pro-macos-turbo source
 cd source
 ```
 
