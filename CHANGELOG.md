@@ -21,6 +21,7 @@
 
 ### 文档与开源合规
 - 重写 [README.md](README.md) 并新增 [CREDITS.md](CREDITS.md)，完整透明标注所有上游与社区项目来源、对应文件与原许可证，移除上游个人赞赏二维码，确认零专有固件与零个人数据残留。
+- **实机验证（12 GB + 512 GB 天马屏，UniXNU Bench v2.8）**：综合突破 **`12,040`**（单核 `3,399` / 多核 `7,763` / 内存 `4,246` / **GPU `80,707`**，较 `0.6.2` GPU 暴涨 **+20.7%**；`gpu_texture_fill` `5.02 → 10.16` 翻倍、`gpu_geometry_tris` `+31.1%`、`gpu_bloom_postfx` `+25.6%`）；Touch ID（FPC1264）、前后双摄、触控笔 2 代服务、`liuqin-rotated` 全部真机点亮，`PerfPowerServices` `0.0%` CPU、`therm_cap=0`。
 
 ---
 

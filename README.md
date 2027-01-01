@@ -82,9 +82,9 @@
 | ✅ | 充电与快充 | 电池电量/整机功耗遥测、小米/PD PPS 快充（45°C 温控降流；可 `sudo sysctl kern.fastcharge=0` 关闭） |
 | ✅ | 视频硬解/硬编 & USB 3.0 | QcomIris H.264/HEVC 硬解硬编、USB 3.0（5 Gbps）扩展坞、外接显示器 GPU 复制 |
 | ✅ | MiPadTools 状态栏 | 实时频率/温度/功耗监控、性能模式三档切换、自动旋转/自动亮度开关、一键进更新或 Fastboot |
-| 🟡 | Touch ID（FPC1264） | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)（已在其 8G/12G 实机验证），本分支联合构建中 |
-| 🟡 | 双摄（IMX596 + S5KJN1） | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)（Virtual UVC 1.1 + CDAF/ISP + `LiuqinCamera`），待本机回归 |
-| 🟡 | 自动亮度 / 自动旋转 / 触控笔 2 代 | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)，已附加 144 Hz 保护与息屏低频退避，待本机回归 |
+| ✅ | Touch ID（FPC1264） | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)，`0.7.0` 实机已点亮（`stage=4 / powered=1 / qsee=7 / err=0`，`biometrickitd` 运行正常） |
+| ✅ | 双摄（IMX596 + S5KJN1） | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)，`0.7.0` 实机前后双摄 UVC 设备均已枚举，`LiuqinCamera.app` 与 9 项 ISP 调优就绪 |
+| ✅ | 自动亮度 / 自动旋转 / 触控笔 2 代 | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)，`0.7.0` 实机 `LiuqinPenService` 与 `liuqin-rotated`（保 144 Hz + 息屏 0.5 Hz 退避）均已在线 |
 | 🟡 | 扬声器与麦克风 | 有声音且含麦克风降噪；**无扬声器物理保护，请勿长时间最大音量外放** |
 | 🟡 | 睡眠与唤醒 | 电源键/合盖睡眠与唤醒可用；待机仍耗电，过夜建议插电或关机 |
 | ❌ | Apple 系统 OTA / FileVault / 定位 / AV1 硬解 | 请关闭 macOS 自动系统更新 |
@@ -102,7 +102,7 @@
 | `0.6.0-turbo` | 上游 `0.5.26` + 4 档温控 + `vmm-hide=*` + 144 Hz | 11,393 | 3,392 | 8,019 | 4,284 | 64,831 |
 | `0.6.1-turbo` | **2 MiB GPU LLCC + 512 KiB HTW 真机激活**（注：含 `sched_profile=2` 与 `PerfPowerServices` 已知问题） | 11,220 | 3,118 | **8,161** | 4,112 | **66,263** |
 | `0.6.2-turbo` | 修复 `PerfPowerServices` 100% 死循环 + Mode 3 99°C + Adreno 730 硬件 UBWC 解锁（`therm_cap=0`） | **11,539** | **3,444** | 7,942 | **4,358** | **66,844** |
-| `0.7.0` | 合入 Dimerry `0.5.27` 全套硬件 + TurnipMetal `1.3.0` 编译器/纹理合批/UBWC 自动调优优化 | *待实机更新* | — | — | — | — |
+| `0.7.0` | 合入 Dimerry `0.5.27` 全套硬件 + TurnipMetal `1.3.0` 编译器/纹理合批/UBWC 自动调优优化（`gpu_texture_fill` 翻倍至 `10.16`） | **12,040** | 3,399 | 7,763 | 4,246 | **80,707** |
 
 ---
 
