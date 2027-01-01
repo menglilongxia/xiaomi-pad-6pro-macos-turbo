@@ -697,7 +697,7 @@ static void gpu_dcvs_loop(void *, wait_result_t)
     uint64_t boost_abs = 0, wake_abs = 0, bench_hold_abs = 0;
     nanoseconds_to_absolutetime(uint64_t(boost_ms) * 1000000ull, &boost_abs);
     nanoseconds_to_absolutetime(50000000ull, &wake_abs);
-    nanoseconds_to_absolutetime(300000000ull, &bench_hold_abs);
+    nanoseconds_to_absolutetime(500000000ull, &bench_hold_abs);
 
     uint32_t mhz[PongAdrenoPowerLevelCount + 1] = {}; // by level, 1 the lowest
     for (unsigned l = 1; l <= PongAdrenoPowerLevelCount; ++l) mhz[l] = PongAdrenoPowerLevels[PongAdrenoPowerLevelCount - l].hz / 1000000u;
@@ -758,15 +758,18 @@ static void gpu_dcvs_loop(void *, wait_result_t)
             bench_hold_end = 0;
             load = {};
         } else if (power_mode >= SHENG_PM_BENCH) {
-            // Smart Bench mode: snap immediately to 900 MHz + max DDR bus on any GPU load/job/input
-            // and hold 300 ms across frame gaps, but drop cleanly to 220 MHz when GPU is idle (e.g. during
-            // 90 s of CPU/Memory tests) so GPU static voltage does not bake the CPU die.
+            // Smart Bench mode: snap immediately to 900 MHz + max DDR bus on real GPU rendering/compute load
+            // (>= 6% GPU busy, or active ring with >= 2% busy, or touch) and hold 500 ms across frame/subtest
+            // gaps, but ignore trivial 0.5-2% UI progress-bar submits so the GPU stays cool at 220 MHz during
+            // CPU and Memory benchmarks instead of pre-baking the SoC and triggering CPU LMh throttling.
             if (boost_abs && user_inputs() != touches) {
                 touches = user_inputs();
                 if (t >= touch_end) native_gpu_dcvs[13] = native_gpu_dcvs[13] + 1;
                 touch_end = t + boost_abs;
             }
-            if (active || t < touch_end) {
+            const bool ring_busy = rd(windows[PongGpuCore], 0x2018u) != rd(windows[PongGpuCore], 0x201cu);
+            const bool gpu_heavy = (busy_ns * 100ull >= ns * 6ull) || (ring_busy && busy_ns * 100ull >= ns * 2ull);
+            if (gpu_heavy || t < touch_end) {
                 bench_hold_end = t + bench_hold_abs;
                 want = PongAdrenoPowerLevelCount;
                 idle = false;

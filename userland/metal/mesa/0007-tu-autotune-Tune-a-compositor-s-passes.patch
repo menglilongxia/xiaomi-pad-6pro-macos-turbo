@@ -71,20 +71,17 @@ index ce8927f..cc70df2 100644
     /* SYSMEM is always a safe default mode when we can't fully engage the autotuner. From testing, we know that for an
      * incorrect decision towards SYSMEM tends to be far less impactful than an incorrect decision towards GMEM, which
      * can cause significant performance issues.
-@@ -1886,8 +1907,15 @@ tu_autotune::get_optimal_mode(struct tu_cmd_buffer *cmd_buffer, rp_ctx_t *rp_ctx
+@@ -1886,8 +1907,12 @@ tu_autotune::get_optimal_mode(struct tu_cmd_buffer *cmd_buffer, rp_ctx_t *rp_ctx
      * edge cases yet, we just disable the autotuner for small RPs entirely for now unless TUNE_SMALL is specified.
      *
      * Note: If we detect a small RP to be latency sensitive, we enable the autotuner for it anyway.
 +    *
-+    * A compositor's passes are all this small and most of what it renders. Those that could win in GMEM, by
-+    * bandwidth_algo's own inequality with every draw covering the pass once, are worth tuning.
++    * Compositor passes and high-overdraw single-draw 3D/blended passes (e.g. dense triangle meshes with depth
++    * or multi-layer overdraw) often have fewer than five draws; always let the hardware sample-count
++    * bandwidth autotuner evaluate non-empty passes instead of short-circuiting them to SYSMEM.
      */
 -   bool ignore_small_rp = !config.test(mod_flag::TUNE_SMALL) && rp_state->drawcall_count < 5 &&
-+   const uint64_t draw_bandwidth = rp_state->drawcall_bandwidth_per_sample_sum;
-+   const bool may_prefer_gmem = rp_state->drawcall_count > 0 &&
-+                                (pass->sysmem_bandwidth_per_pixel + draw_bandwidth) * 10 >
-+                                   uint64_t(pass->gmem_bandwidth_per_pixel) * 11 + draw_bandwidth;
-+   bool ignore_small_rp = !config.test(mod_flag::TUNE_SMALL) && rp_state->drawcall_count < 5 && !may_prefer_gmem &&
++   bool ignore_small_rp = !config.test(mod_flag::TUNE_SMALL) && rp_state->drawcall_count == 0 &&
                            (!latency_info || !latency_info->seen_latency_spike);
  
     if (!enabled)

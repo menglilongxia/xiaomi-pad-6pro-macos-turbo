@@ -188,6 +188,16 @@ int main(void) {
     check(sheng_gpu_llcc_reprogram_on_restart(&io, true, &gpu_s, &htw_s, &reprograms, tel), "restart reprograms GBIF");
     check(hw.gpu_cntl0 == 0x3100u && hw.gpu_cntl1 == 0x18c6318cu && reprograms == 2u, "GBIF restored after reset");
 
+    /* 2b. LLCC v3.1 with hardware PCB_ACT=0xffffffff (real SM8475 liuqin silicon default) */
+    init_hw(&hw, 0x03010000u, false);
+    for (unsigned i = 0; i < 4; ++i) {
+        *slot_ptr(hw.bank[i], SHENG_LLCC_CFG_OFF + SHENG_LLCC_REG_PCB_ACT, true) = UINT32_MAX;
+    }
+    reprograms = 0;
+    sheng_gpu_llcc_configure(&io, true, &gpu_s, &htw_s, &reprograms, tel);
+    check(gpu_s.stage == 4u && htw_s.stage == 3u && reprograms == 1u, "v3.1 PCB_ACT=0xffffffff full bringup");
+    check(hw.gpu_cntl0 == 0x3100u && hw.gpu_cntl1 == 0x18c6318cu, "v3.1 PCB_ACT=0xffffffff GBIF programmed");
+
     /* 3. LLCC v3.1 XBL-preprogrammed banks (accept existing table & activate without overwriting) */
     init_hw(&hw, 0x03010000u, true);
     reprograms = 0;

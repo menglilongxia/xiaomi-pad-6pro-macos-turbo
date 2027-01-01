@@ -286,7 +286,9 @@ static inline void sheng_gpu_llcc_activate_slice(
                 return;
             }
             if (empty) {
-                if ((s->observed == UINT32_MAX && reg != SHENG_LLCC_REG_VICT_PRIO) ||
+                if ((s->observed == UINT32_MAX &&
+                     reg != SHENG_LLCC_REG_VICT_PRIO &&
+                     reg != SHENG_LLCC_REG_PCB_ACT) ||
                     (i > 0u && original[j] != s->observed)) {
                     return;
                 }

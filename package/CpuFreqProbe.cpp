@@ -432,13 +432,15 @@ void governorThread(void *, wait_result_t) {
             unsigned want = l.count - 1;
             bool benchPeak = false;
             if (benchMode) {
-                // Smart Bench: snap immediately to peak clock on any real load (>= 12% busy), touch, or frame;
-                // hold peak for 16 windows (~256 ms) across subtest gaps, then drop cleanly to idle so unused
-                // domains stay cool instead of pre-baking the SoC before/during benchmarks.
-                if (busy[d] >= 120u || boost || framing) {
+                // Smart Bench: snap immediately to peak clock on real per-domain CPU load or touch,
+                // never on UI framing alone (which would pin idle A510/A710 clusters during single-core
+                // tests and trigger hardware LMh throttling on X2). Hold 20 windows (~320 ms) across
+                // subtest gaps, then let idle domains drop cleanly to low voltage/clock.
+                const uint64_t benchThresh = (d == 2u) ? 80u : 150u;
+                if (busy[d] >= benchThresh || boost) {
                     benchQuiet[d] = 0;
                     benchPeak = true;
-                } else if (benchQuiet[d] < 16u) {
+                } else if (benchQuiet[d] < 20u) {
                     ++benchQuiet[d];
                     benchPeak = true;
                 }
@@ -512,7 +514,8 @@ void governorThread(void *, wait_result_t) {
         }
         if (rules) {
             if (!l3Ready) l3Ready = gL3.voted >= 0 && buildL3();   // after sheng_cpufreq_poll's vote for the highest, where it starts
-            if (l3Ready) setL3(anyBenchPeak ? gL3Levels.count - 1 : lq_l3_next(&l3, gL3Levels.khz, gL3Levels.count, gL3At, ratio, busy32, &scene));
+            const bool l3Peak = anyBenchPeak || (benchMode && busyAll >= 500u);
+            if (l3Ready) setL3(l3Peak ? gL3Levels.count - 1 : lq_l3_next(&l3, gL3Levels.khz, gL3Levels.count, gL3At, ratio, busy32, &scene));
         }
         if (l3Ready) l3Ns += (uint64_t)gL3Levels.khz[gL3At] / 1000 * ns;
         gWaitMs = (benchMode || highPerf) ? 16 : (rules ? lq_cpu_wait_ms(&calm, busiest, (uint32_t)(ns / 1000000), &scene) : 16);
