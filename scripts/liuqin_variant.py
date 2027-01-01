@@ -13,6 +13,7 @@ here: the installer finds the panel and the storage on the tablet itself.
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tomllib
@@ -65,6 +66,13 @@ def memory_map_path(repo=REPO, ram_gb=None):
     if ram_gb in VARIANTS:
         return repo / f'variants/{ram_gb}gb/MemoryMapLib.c'
     return repo / MEMORY_MAP
+
+
+def memory_map_rows(path):
+    """Read active MemoryMapLib initializers as (name, base, size, attributes)."""
+    source = re.sub(r'//[^\n]*|/\*.*?\*/', ' ', path.read_text(), flags=re.S)
+    row = r'\{\s*"([^"]+)"\s*,\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*,([^}]+)\}'
+    return [(m[1], int(m[2], 16), int(m[3], 16), m[4]) for m in re.finditer(row, source)]
 
 
 def touch_firmware_path(repo=REPO, ram_gb=None):

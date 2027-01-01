@@ -4,7 +4,7 @@ import tempfile
 
 
 source = pathlib.Path(__file__).with_name("NativeHidInput.cpp").read_text()
-start = source.index("    void touchSend() {")
+start = source.index("    void sendAndSchedule() {")
 end = source.index("\n    // The button driver's thread", start)
 method = source[start:end].replace(
     '__asm__ volatile("dmb ish":::"memory");',
@@ -23,11 +23,23 @@ harness = r"""
 using IOReturn = int;
 const IOReturn kIOReturnSuccess = 0, kIOReturnNoMemory = -1;
 const int kIODirectionNone = 0;
+uint32_t liuqin_hid_counts[3];
 uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
 int native_touch_ids[12], native_touch_xs[12], native_touch_ys[12];
 namespace edge { uint32_t native_touch_hid_multi[3]; }
 static bool turned;
 static bool pictureTurned() { return turned; }
+static uint32_t touchRot;
+static uint32_t currentTouchRotation() { return touchRot; }
+static void applyTouchRotation(unsigned &x, unsigned &y, uint32_t rot) {
+    const unsigned ox = x, oy = y;
+    switch (rot) {
+    case 90u:  x = 32767u - oy; y = ox; break;
+    case 180u: x = 32767u - ox; y = 32767u - oy; break;
+    case 270u: x = oy; y = 32767u - ox; break;
+    default:   break;
+    }
+}
 #define IOLog(...) do { if (false) std::printf(__VA_ARGS__); } while (0)
 void native_hid_input_observed(unsigned, int) {}
 struct IOBufferMemoryDescriptor {
@@ -42,9 +54,15 @@ struct IOBufferMemoryDescriptor {
 #define OSSafeReleaseNULL(buffer) do { delete (buffer); (buffer) = nullptr; } while (0)
 struct NativeHidInput {
     uint32_t lastSeq = 0;
+    uint32_t activeRot = 0;
     int prevIds[10] = {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
     int prevX[10] = {}, prevY[10] = {};
+    struct Timer {
+        unsigned ms = 0;
+        void setTimeoutMS(unsigned t) { ms=t; }
+    } timer, *retryTimer = &timer;
     bool touchRetry = false;
+    unsigned stationaryFrames = 0, retryCount = 0;
     uint32_t hasActiveSlots = 0;
     bool fail = false;
     std::vector<std::vector<unsigned char>> reports;
@@ -94,6 +112,21 @@ void consume(const std::vector<unsigned char> &report, std::set<int> &active) {
 int main() {
     {
         NativeHidInput device;
+        frame(device, {1});
+        for (int i=0;i<3;i++) frame(device, {1});
+        assert(device.reports.size()==1 && liuqin_hid_counts[1]==3);
+        frame(device, {1});
+        assert(device.reports.size()==2);
+        frame(device, {1});
+        native_touch_seq+=2;
+        native_touch_xs[0]+=1;
+        device.touchSend();
+        assert(device.reports.size()==3);
+        frame(device, {});
+        assert(device.reports.size()==4 && device.reports.back()[1]==2);
+    }
+    {
+        NativeHidInput device;
         std::set<int> active;
         frame(device, {1,2,3,4,5,6,7,8,9,10});
         consume(device.reports.back(), active);
@@ -112,7 +145,7 @@ int main() {
         auto previous = device.reports.back();
         device.fail = true;
         frame(device, {});
-        assert(device.prevIds[0] == 1 && device.touchRetry);
+        assert(device.prevIds[0] == 1 && device.touchRetry && device.hasActiveSlots);
         device.fail = false;
         if (device.touchRetry) device.touchSend();
         auto report = device.reports.back();
@@ -212,6 +245,56 @@ int main() {
             assert(gotX == px && gotY == py);
         }
         turned = false;
+    }
+    {
+        // Dynamic 4-way rotation (0/90/180/270) and mid-drag latch: new rotation takes effect only after lift.
+        turned = true;
+        // Landscape top-left (col=17999, row=0) -> base (0, 0).
+        struct { uint32_t deg; unsigned ex, ey; } cases[] = {
+            {0, 0, 0}, {90, 32767, 0}, {180, 32767, 32767}, {270, 0, 32767},
+        };
+        for (auto &tc : cases) {
+            NativeHidInput device;
+            touchRot = tc.deg;
+            native_touch_count = 1; native_touch_ids[0] = 1; native_touch_xs[0] = 17999; native_touch_ys[0] = 0;
+            native_touch_seq += 2;
+            device.touchSend();
+            auto r = device.reports.back();
+            const unsigned gx = r[3] | r[4] << 8, gy = r[5] | r[6] << 8;
+            assert(gx == tc.ex && gy == tc.ey);
+            // Rotating mid-drag must stay latched until the finger lifts.
+            touchRot = (tc.deg + 90) % 360;
+            native_touch_xs[0] = 17999; native_touch_ys[0] = 100;
+            native_touch_seq += 2;
+            device.touchSend();
+            assert(device.activeRot == tc.deg);
+            native_touch_count = 0; native_touch_seq += 2;
+            device.touchSend();
+            assert(!device.hasActiveSlots);
+        }
+        touchRot = 0;
+        turned = false;
+    }
+    {
+        NativeHidInput device;
+        frame(device, {1});
+        native_touch_count = 0;
+        ++native_touch_seq; // producer is still writing the last lift
+        device.sendAndSchedule();
+        assert(device.timer.ms == 8 && device.touchRetry && device.hasActiveSlots);
+        ++native_touch_seq;
+        device.fail = true;
+        for (int i = 0; i < 5; ++i) {
+            device.sendAndSchedule();
+            assert(device.timer.ms == (i < 2 ? 16u : 1000u));
+            assert(device.touchRetry && device.hasActiveSlots);
+        }
+        device.fail = false;
+        device.sendAndSchedule();
+        assert(!device.touchRetry && !device.hasActiveSlots && !device.retryCount);
+        assert(device.reports.size() == 2 && device.reports.back()[1] == 2);
+        device.sendAndSchedule();
+        assert(device.reports.size() == 2);
     }
     std::puts("touchSend host regression: PASS");
 }

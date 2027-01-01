@@ -65,6 +65,10 @@ job = {'Label': 'org.unixnu.wifi.supplicant',
                             '-c/private/var/ngpu/etc/wifi/wpa_supplicant.conf', '-q', '-s'],
        'RunAtLoad': True, 'KeepAlive': True, 'ThrottleInterval': 3, 'UserName': 'root', 'Umask': 0o77, 'ProcessType': 'Interactive'}
 (out / 'daemons/LaunchDaemons/org.unixnu.wifi.supplicant.plist').write_bytes(plistlib.dumps(job))
+# Save the opaque previous-boot window before a second reboot replaces it.
+archive = {'Label': 'org.unixnu.liuqin.bootlog', 'RunAtLoad': True, 'ProcessType': 'Background',
+           'ProgramArguments': ['/bin/sh', '-c', Path(__file__).with_name('archive-prev-log.sh').read_text()]}
+(out / 'daemons/LaunchDaemons/org.unixnu.liuqin.bootlog.plist').write_bytes(plistlib.dumps(archive))
 # com.apple.prngseedd has the Secure Enclave mix new entropy into the generator. Here is none, its program ends at once, and launchd starts
 # it again and again (58 times in the first 25 minutes of start 18). yzddmr6/onepluspad-2pro-macos disables it too (image/disabled-jobs). launchd keeps that
 # on Data and reads it when it loads the job: from the second start on.
@@ -86,7 +90,57 @@ setting('org.unixnu.airdrop-codes', 'com.apple.Sharing', 'PINPairingAirDrop', 'f
 # A restart ends the Finder without its quitting, so AppKit keeps the state of its windows and opens them again at the next login, whatever
 # loginwindow is told about reopening applications. The owner wants the desktop alone.
 setting('org.unixnu.finder-windows', 'com.apple.finder', 'ApplePersistenceIgnoreState', 'true')
+# loginwindow looks up root's per-user cache directory before automatic login changes its euid to the user. Its Metal compiler then tries to
+# create .../C/com.apple.loginwindow/com.apple.metal, which fails because root's cache directory is 0700. The Data seed makes that directory
+# searchable and pre-creates the user's cache directories; this job keeps their owner in step with the auto-login or console user (every user,
+# not one name), also when loginwindow's root phase created a directory first.
+loginwindow_cache = r"""ROOT=/private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C
+PREFS=/Library/Preferences/com.apple.loginwindow.plist
+fix() {
+  user=$(/usr/bin/stat -f '%Su' /dev/console 2>/dev/null || true)
+  case "$user" in ''|root) user=$(/usr/bin/plutil -extract autoLoginUser raw -o - "$PREFS" 2>/dev/null || true);; esac
+  case "$user" in ''|root) return 0;; esac
+  /usr/bin/id "$user" >/dev/null 2>&1 || return 0
+  uid=$(/usr/bin/id -u "$user") || return 0
+  gid=$(/usr/bin/id -g "$user") || return 0
+  /bin/mkdir -p "$ROOT/com.apple.loginwindow/com.apple.metal" "$ROOT/com.apple.loginwindow/com.apple.metalfe" 2>/dev/null || return 0
+  /usr/sbin/chown -R "$uid:$gid" "$ROOT/com.apple.loginwindow" 2>/dev/null || return 0
+  /bin/chmod 755 "$ROOT/com.apple.loginwindow" "$ROOT/com.apple.loginwindow/com.apple.metal" "$ROOT/com.apple.loginwindow/com.apple.metalfe" 2>/dev/null || true
+}
+i=0
+while [ "$i" -lt 10 ]; do fix; /bin/sleep 1; i=$((i + 1)); done
+"""
+cache_job = {'Label': 'org.unixnu.loginwindow-cache', 'RunAtLoad': True, 'UserName': 'root', 'ProcessType': 'Background',
+             'ProgramArguments': ['/bin/sh', '-c', loginwindow_cache]}
+(out / 'daemons/LaunchDaemons/org.unixnu.loginwindow-cache.plist').write_bytes(plistlib.dumps(cache_job))
 liuqin_osk.stage(out, out / 'bin', out / 'daemons', args.page_size)
+camera = Path(__file__).resolve().parents[1] / 'userland/camera'
+if (camera / 'build.sh').is_file():
+    subprocess.run(['bash', str(camera / 'build.sh'), str(out)], check=True)
+rotate_dir = Path(__file__).resolve().parents[1] / 'userland/rotate'
+if (rotate_dir / 'liuqin-rotated.m').is_file():
+    rot_bin = out / 'bin/liuqin-rotated'
+    subprocess.run(['xcrun', '--sdk', 'macosx', 'clang', '-target', 'arm64e-apple-macos27.0',
+                    '-Wall', '-Wextra', '-Werror', '-O2', '-fobjc-arc', '-fblocks', '-Wl,-fatal_warnings',
+                    rotate_dir / 'liuqin-rotated.m',
+                    '-framework', 'Foundation', '-framework', 'CoreGraphics', '-o', rot_bin], check=True)
+    rot_bin.chmod(0o755)
+    subprocess.run(['codesign', '--force', '--sign', '-', '--pagesize', args.page_size,
+                    '--identifier', 'org.liuqin.rotated', '--entitlements', entitlements, rot_bin], check=True)
+    subprocess.run(['codesign', '--verify', '--strict', rot_bin], check=True)
+    shutil.copyfile(rotate_dir / 'org.liuqin.rotated.plist', out / 'daemons/LaunchAgents/org.liuqin.rotated.plist')
+penhud_dir = Path(__file__).resolve().parents[1] / 'userland/penhud'
+if (penhud_dir / 'liuqin-pen-hud.m').is_file():
+    penhud_bin = out / 'bin/liuqin-pen-hud'
+    subprocess.run(['xcrun', '--sdk', 'macosx', 'clang', '-target', 'arm64e-apple-macos27.0',
+                    '-Wall', '-Wextra', '-Werror', '-O2', '-fobjc-arc', '-fblocks', '-Wl,-fatal_warnings',
+                    penhud_dir / 'liuqin-pen-hud.m',
+                    '-framework', 'Foundation', '-framework', 'AppKit', '-framework', 'QuartzCore', '-o', penhud_bin], check=True)
+    penhud_bin.chmod(0o755)
+    subprocess.run(['codesign', '--force', '--sign', '-', '--pagesize', args.page_size,
+                    '--identifier', 'org.liuqin.penhud', '--entitlements', entitlements, penhud_bin], check=True)
+    subprocess.run(['codesign', '--verify', '--strict', penhud_bin], check=True)
+    shutil.copyfile(penhud_dir / 'org.liuqin.penhud.plist', out / 'daemons/LaunchAgents/org.liuqin.penhud.plist')
 status = os.environ.get('LIUQIN_STATUS_APP')
 if status:
     folder = Path(__file__).resolve().parents[1] / 'status'

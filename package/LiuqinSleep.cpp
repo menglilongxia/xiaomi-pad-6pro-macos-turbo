@@ -43,9 +43,14 @@ extern "C" volatile struct armcpu_sleep_stats armcpu_sleep_stats;
 extern "C" int sheng_buttons_sleep_check(void);
 extern "C" volatile uint32_t native_keyboard_lid_closed;   // ButtonProbe.cpp: the lid as macOS was last told
 extern "C" void boot_reset_watchdog_ping(void);
+extern "C" volatile int32_t boot_reset_wdt_stats[4];
+extern "C" void liuqin_gpu_after_sleep(void) __attribute__((weak_import));
+extern "C" volatile int32_t native_battery_stats[16] __attribute__((weak_import));
+extern "C" volatile int32_t native_charger_auth_stats[44] __attribute__((weak_import));
 extern "C" void sheng_wifi_awdl_sleep_quiesce(void);   // WifiAwdl.cpp
 extern "C" void sheng_battery_sleep(int sleeping);   // ShengBattery.cpp: waits up to 3 s until fast charging is given up
 extern "C" void sheng_wifi_sleep_radio(int sleeping);   // WifiNet.cpp: waits up to 2 s for the radio to go off
+extern "C" void liuqin_touch_sleep_changed(void) __attribute__((weak_import));   // TouchProbe.cpp
 extern "C" void sheng_dp_sleep_quiesce(void) __attribute__((weak_import));   // ShengDp.cpp: a display on a dock is let go of
 extern "C" void sheng_dp_sleep_wake(void) __attribute__((weak_import));      // ShengDp.cpp: and looked for again
 extern "C" {
@@ -130,6 +135,14 @@ uint64_t counterMs(uint64_t ticks) {
     return hz >= 1000 ? ticks / (hz / 1000) : 0;
 }
 
+void powerSnapshot(const char *phase) {
+    if (&native_battery_stats && &native_charger_auth_stats)
+        IOLog("liuqin sleep: %s usb_type=%d pct=%d ma=%d auth=%d errors=%d waits=%u ticks=%u watchdog_pings=%d\n",
+              phase, native_battery_stats[10], native_battery_stats[1], native_battery_stats[3],
+              native_charger_auth_stats[0], native_charger_auth_stats[9],
+              armcpu_sleep_stats.entries, armcpu_sleep_stats.ticks, boot_reset_wdt_stats[3]);
+}
+
 Charge charge() {
     uint64_t ticks;
     __asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r"(ticks));
@@ -154,19 +167,24 @@ IOReturn sleepWake(void *, void *, UInt32 message, IOService *, void *, vm_size_
     switch (message) {
     case kIOMessageSystemWillSleep:
         __atomic_store_n(&sheng_system_sleeping, 1u, __ATOMIC_RELEASE);
+        if (&liuqin_touch_sleep_changed) liuqin_touch_sleep_changed();
         gSource = ShengWakeNone;   // a sleep taken back before the wait must not claim the wake of the one before
         gEntries = armcpu_sleep_stats.entries;
         __atomic_store_n(&gReadAfter, 0u, __ATOMIC_RELEASE);
         gBefore = charge();
         count(6);
         IOLog("liuqin sleep: going to sleep, lid %s\n", lidClosed() ? "closed" : "open");
+        powerSnapshot("prepare");
         sheng_battery_sleep(1);
         if (sheng_dp_sleep_quiesce) sheng_dp_sleep_quiesce();
         sheng_wifi_awdl_sleep_quiesce();
         sheng_wifi_sleep_radio(1);
+        boot_reset_watchdog_ping();
+        powerSnapshot("radio-off");
         break;
     case kIOMessageSystemWillNotSleep:
         __atomic_store_n(&sheng_system_sleeping, 0u, __ATOMIC_RELEASE);
+        if (&liuqin_touch_sleep_changed) liuqin_touch_sleep_changed();
         sheng_wifi_sleep_radio(0);
         sheng_battery_sleep(0);
         if (sheng_dp_sleep_wake) sheng_dp_sleep_wake();
@@ -176,6 +194,7 @@ IOReturn sleepWake(void *, void *, UInt32 message, IOService *, void *, vm_size_
         break;
     case kIOMessageSystemHasPoweredOn: {
         __atomic_store_n(&sheng_system_sleeping, 0u, __ATOMIC_RELEASE);
+        if (&liuqin_touch_sleep_changed) liuqin_touch_sleep_changed();
         sheng_wifi_sleep_radio(0);
         sheng_battery_sleep(0);
         if (sheng_dp_sleep_wake) sheng_dp_sleep_wake();
@@ -183,6 +202,8 @@ IOReturn sleepWake(void *, void *, UInt32 message, IOService *, void *, vm_size_
         __atomic_store_n(&gReadAfter, (static_cast<uint32_t>(native_battery_stats[6]) + 2) | 1u, __ATOMIC_RELEASE);
         const volatile struct armcpu_sleep_stats &st = armcpu_sleep_stats;
         if (st.entries == gEntries) {IOLog("liuqin sleep: ended before the processor slept\n"); break;}
+        if (liuqin_gpu_after_sleep) liuqin_gpu_after_sleep();
+        powerSnapshot("resume-cached");
         IOLog("liuqin sleep: awake, by %s after %u waits\n", sheng_sleep_woke_by(st.last_reason, gSource), st.entries - gEntries);
         if (root && gSource != ShengWakeNone) root->requestUserActive(root, source);
         break;

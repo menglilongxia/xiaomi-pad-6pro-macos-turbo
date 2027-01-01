@@ -360,34 +360,36 @@ int awdlOutput(mbuf_t m) {
   if (!m) return EINVAL;
   const size_t len = mbuf_pkthdr_len(m);
   ifnet_t ifp = sheng_ethernet_awdl_ifnet();
-  int err = EINVAL;
+  int txRc = -22;
   // Note: IONetworkInterface::dequeueOutputPackets already calls feedPacketOutputTap
   // before ShengEthernet::outputPacket(), so outbound frames are tapped without a
   // duplicate bpf_tap_out() here (same invariant as WifiNet.cpp SHENG_WIFI_ETHERNET).
   if (len >= 14 && len <= 1514) {
-    uint8_t *flat = static_cast<uint8_t *>(IOMallocData(len));
-    if (!flat) {
-      err = ENOMEM;
+    if (!mbuf_next(m) && mbuf_len(m) == len) {
+      // Zero-copy fast path for single contiguous mbuf (adapted from a414339491-source/xiaomi-pad6max-macos, MIT).
+      txRc = nw_wifi_awdl_tx(static_cast<const uint8_t *>(mbuf_data(m)), len);
     } else {
-      if (mbuf_copydata(m, 0, len, flat) == 0) {
-        int rc = nw_wifi_awdl_tx(flat, len);
-        if (rc == 0) {
-          gAwdlTxCount++;
-          if (ifp) ifnet_stat_increment_out(ifp, 1, static_cast<uint32_t>(len), 0);
-          sheng_wifi_wake();
-          err = 0;
-        } else {
-          err = (rc == -22) ? EINVAL : ENOBUFS;
+      uint8_t *flat = static_cast<uint8_t *>(IOMallocData(len));
+      if (!flat) {
+        txRc = -12;
+      } else {
+        if (mbuf_copydata(m, 0, len, flat) == 0) {
+          txRc = nw_wifi_awdl_tx(flat, len);
         }
+        IOFreeData(flat, len);
       }
-      IOFreeData(flat, len);
     }
   }
-  mbuf_freem(m);
-  if (err != 0) {
-    gAwdlTxDrop++;
-    if (ifp) ifnet_stat_increment_out(ifp, 0, 0, 1);
+  int qdrop = 0, oerr = 0;
+  const int err = sheng_awdl_classify_tx_rc(txRc, EINVAL, ENOMEM, ENOBUFS, &qdrop, &oerr);
+  if (err == 0) {
+    gAwdlTxCount++;
+    if (ifp) ifnet_stat_increment_out(ifp, 1, static_cast<uint32_t>(len), 0);
+    sheng_wifi_wake();
   }
+  mbuf_freem(m);
+  if (qdrop != 0) gAwdlTxDrop++;
+  if (oerr != 0 && ifp) ifnet_stat_increment_out(ifp, 0, 0, 1);
   return err;
 }
 

@@ -2203,6 +2203,33 @@ static inline SHENG_AWDL_NOINLINE int sheng_awdl_handle_ioctl(struct sheng_awdl_
   }
 }
 
+/* Classify AWDL radio TX return codes so transient backpressure (-ENOBUFS/-ENETDOWN)
+ * does not increment awdl0 hardware Oerrs (adapted from a414339491-source/xiaomi-pad6max-macos, MIT). */
+static inline int sheng_awdl_classify_tx_rc(int tx_rc,
+                                            int darwin_einval,
+                                            int darwin_enomem,
+                                            int darwin_enobufs,
+                                            int *out_qdrop,
+                                            int *out_oerr) {
+  int err, qdrop, oerr;
+  if (tx_rc == 0) {
+    err = 0; qdrop = 0; oerr = 0;
+  } else if (tx_rc == -100 || tx_rc == -50) {
+    err = darwin_enobufs; qdrop = 0; oerr = 0;
+  } else if (tx_rc == -105 || tx_rc == -55) {
+    err = darwin_enobufs; qdrop = 1; oerr = 0;
+  } else if (tx_rc == -12) {
+    err = darwin_enomem; qdrop = 1; oerr = 1;
+  } else if (tx_rc == -22) {
+    err = darwin_einval; qdrop = 1; oerr = 1;
+  } else {
+    err = darwin_enobufs; qdrop = 1; oerr = 1;
+  }
+  if (out_qdrop) *out_qdrop = qdrop;
+  if (out_oerr) *out_oerr = oerr;
+  return err;
+}
+
 #ifdef __cplusplus
 }
 #endif

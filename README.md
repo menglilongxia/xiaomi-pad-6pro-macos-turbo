@@ -1,281 +1,137 @@
 <div align="center">
 
-# 小米平板 6 pro运行原生macOS
+# xiaomi-pad-6pro-macos-turbo
 
-小米平板 6 Pro（`liuqin`，骁龙 8+ Gen 1）直接运行 macOS 27，支持触屏、弹出式屏幕键盘、键盘保护套和快充，可以登录 Apple 账户。
+小米平板 6 Pro（`liuqin`，Snapdragon 8+ Gen 1 / SM8475，Adreno 730）**原生 macOS 27.3（`26C5035r`，16 KiB 页）性能强化与社区全功能整合分支**。
 
-不是虚拟机、远程桌面或模拟器：macOS 的内核直接运行在平板上。
+不是虚拟机、远程桌面或模拟器：macOS 的 XNU 内核直接运行在平板裸机硬件上。
 
-[![最新版本](https://img.shields.io/github/v/release/fangjiejiee/xiaomi-pad-6pro-2-macos?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest) ![macOS](https://img.shields.io/badge/macOS-27.3_beta-lightgrey) ![设备](https://img.shields.io/badge/liuqin-12_GB_%2B_256_GB-orange) [![许可](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+[![许可](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE) ![macOS](https://img.shields.io/badge/macOS-27.3_26C5035r-lightgrey) ![SoC](https://img.shields.io/badge/SoC-SM8475_Adreno_730-orange) ![设备](https://img.shields.io/badge/device-Xiaomi_Pad_6_Pro_(liuqin)-FF6900)
 
-[支持状态](#支持状态) · [已知问题](#已知问题) · [支持的机型](#支持的机型) · [安装](#安装) · [关于 Mac & Android 双系统](#关于-mac--android-双系统) · [关于更新](#关于更新) · [赞助](#赞助) · [更新历史](#更新历史) · [鸣谢](#鸣谢)
+[项目定位与来源声明](#项目定位与来源声明) · [本分支核心特性](#本分支核心特性) · [支持状态](#支持状态) · [安装与更新](#安装与更新) · [关于双系统](#关于-mac--android-双系统) · [更新记录](CHANGELOG.md) · [完整来源与致谢](CREDITS.md)
 
 </div>
+
+---
+
+## 项目定位与来源声明
+
+> **请先阅读（避免任何误解）：**
+>
+> 1. **开源派生关系完全透明**：本项目以 [`fangjiejiee/xiaomi-pad-6pro-2-macos`](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos)（`0.5.26`）为上游基线，在此基础上**整合了社区多个优秀开源项目的实机硬件适配与驱动优化**，并叠加了本仓库针对 SM8475 / Adreno 730 的底层性能工程。
+> 2. **绝不抹去原作者署名与许可证**：每一处参考、移植或合入的外部代码均保留其原始 SPDX 许可头与来源说明，逐项登记在 **[CREDITS.md](CREDITS.md)**。如发现任何署名遗漏、表述不准确或授权疑问，请直接提 Issue，我们会第一时间更正或处理。
+> 3. **100% 合法底层工程，绝无作弊或虚假优化**：所有性能提升均来自真实硬件能力开启（2 MiB GPU LLCC、Adreno 730 硬件 UBWC、Turnip/ir3 编译器优化、消除后台死循环、合理温控/调度策略），不篡改任何跑分逻辑或系统指标。
+> 4. **零专有文件、零个人隐私**：本公开仓库与构建脚本**不包含也不分发**任何 Apple IPSW/macOS 系统文件、高通/小米闭源固件二进制（`*.mbn`、`*.fw` 等）或任何个人账户种子与密钥。所有系统文件由设备或构建机从 Apple 官方渠道获取并在本机组装。
+
+### 本项目由三部分组成
+
+| 层次 | 来源 | 核心内容 |
+| --- | --- | --- |
+| **一、上游基线** | [`UniXNU/UniXNU`](https://github.com/UniXNU/UniXNU) · [`fangjiejiee/xiaomi-pad-6pro-2-macos`](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos) (`0.5.26`) | macOS 27.3 16K 启动链、TurnipMetal Adreno 730 基础驱动、系统设置 60/120/144 Hz、USB 3.0 + 外接显示器 GPU 复制、QcomIris 视频硬解/硬编、Wi-Fi/蓝牙/AWDL、快充、双系统安装器与 `MiPadTools` |
+| **二、社区硬件与驱动精华整合** | [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin) (`0.5.27`) · [`yzddmr6/TurnipMetal`](https://github.com/yzddmr6/TurnipMetal) (`1.3.0`) · [`Chengdong-Yu/UniXNU-pong`](https://github.com/Chengdong-Yu/UniXNU-pong) · [`a414339491-source/xiaomi-pad6max-macos`](https://github.com/a414339491-source/xiaomi-pad6max-macos) · [`xin1104/oneplus-pad-pro-macos`](https://github.com/xin1104/oneplus-pad-pro-macos) | 原生 **FPC1264 Touch ID 指纹解锁**、**前后双摄（IMX596 + S5KJN1）+ ISP/CDAF 自动对焦**、**SLPI 自动亮度与四向自动旋转（带息屏降频防耗电）**、**小米灵感触控笔 2 代 + 磁吸充电 HUD**、**麦克风降噪**、**8 GB 低位内存**、**TurnipMetal 1.3.0 编译器/着⾊器/UBWC 自动调优/广色域跳过转换优化**、**AWDL 零拷贝与 `Oerrs` 修复**、**触摸起手提频**、**安装器代理与双渠道更新** |
+| **三、本分支原创性能与稳定性工程** | `xiaomi-pad-6pro-macos-turbo` (`0.6.0` – `0.7.0`) | **SM8475 2 MiB GPU LLCC + 512 KiB GPU HTW 真机激活**、**Adreno 730 WebGL2/Metal 硬件 UBWC 解锁**（修复 `PixelFormatView` 与大尺寸共享纹理禁用 UBWC 及线性退化）、**四档功率/温控引擎（Balanced / Low Power / Performance / Smart Bench 99°C + d1/d2 传感器解耦 + 105/108°C 硬保护）**、**SM8475 真 TSENS 传感器分离**、**修复 `PerfPowerServices` 在 `vmm-hide=*` 下 100% CPU 死循环**、**原生 144 Hz 与 `liuqin-rotated` 兼容修复** |
+
+完整逐文件溯源与许可证清单见 **[CREDITS.md](CREDITS.md)**。
+
+---
+
+## 本分支核心特性
+
+### 1. SM8475 / Adreno 730 底层性能工程
+- **真机激活 2 MiB GPU LLCC + 512 KiB GPU HTW**（[GpuLlcc.h](package/GpuLlcc.h)）：放行 SM8475 LLCC PCB 激活寄存器，实机确认 SCID 12（2 MiB GPU）与 SCID 11（512 KiB GPUHTW）从 `2 -> 1` 完整就绪（`en=1 gpu=4 htw=3 st=2>1/2>1 fail=0`），Adreno 730 GBIF 4-bank 校验全通。
+- **解锁 Adreno 730 硬件 UBWC 与平铺布局**：
+  - [0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch](userland/metal/mesa/0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch)：在 Adreno 730 硬件 `MUTABLEEN` 支持下，为 ANGLE / WebGL2 等携带 `MTLTextureUsagePixelFormatView` 的常规色表纹理与离屏 FBO 保留硬件 UBWC。
+  - [Texture.mm](userland/metal/driver/Texture.mm)：将 `VK_IMAGE_USAGE_HOST_TRANSFER_BIT` 限制在 `< 256×256` 小纹理，避免 `≥ 256×256` 的共享采样纹理（如 `BGRA8Unorm`）关闭 UBWC 并退化为线性布局，改为 GPU staging 拷贝直接压入 TILE6_3 + UBWC。
+- **TurnipMetal 1.3.0 编译器与渲染热路径优化**（精选移植自 [`yzddmr6/TurnipMetal`](https://github.com/yzddmr6/TurnipMetal)，保持 `liuqin` 外接屏内核 ABI 完全兼容）：
+  - 参数缓冲区句柄提升至 shader preamble（`0032`，`-6.3% (sy)` 等待周期）
+  - 次级命令缓冲 LRZ 写保护修复（`0033`）
+  - Turnip autotune UBWC fast-clear 带宽折减（`0034`，UBWC clear+store 场景大幅提速）
+  - 独立纹理采样合批与发散分支守卫（`0035`）
+  - `ir3/merge_regs` 寄存器合并编译提速（`0036`）
+  - 整块覆盖的广色域 Surface 跳过冗余前置转换（`RenderPass.mm` / `Texture.h`，Flutter 等广色域应用单帧 GPU 耗时显著降低）
+  - 常量通道 `simd_shuffle` 降级为单条 `nir_read_invocation` 指令（`compiler/builtins.cpp`）
+- **四档性能与温控管理**（[HeatLimit.h](package/HeatLimit.h) · [ShengPowerPolicy.h](package/ShengPowerPolicy.h) · `MiPadTools`）：
+  - `kern.unixnu_power_mode=0`（均衡：CPU 92°C / GPU 85°C）
+  - `kern.unixnu_power_mode=1`（低功耗省电）
+  - `kern.unixnu_power_mode=2`（高性能：CPU 94°C / GPU 90°C + DDR 3196 MHz + d1/d2 解耦）
+  - `kern.unixnu_power_mode=3`（Smart Bench 跑分模式：CPU/GPU 99°C 上限 + GPU 智能瞬时满频 900 MHz，保留 `105°C` 强制降频与 `108°C` 硬件安全熔断）
+- **全局虚拟化状态隐藏且无后台偷核**（[BootWatchdogPolicy.c](package/BootWatchdogPolicy.c)）：`vmm-hide=*,!WindowServer,!watchdogd,!amfid,!PerfPowerServices`，既保持物理 Mac 路径（Apple ID / AirPlay / Weather / VFX Metal Tier-2），又避免 `PerfPowerServices` 死循环枚举 Apple SMC 键吃满单核。
+
+### 2. 社区全套硬件适配（来自 `Dimerry/UniXNU-liuqin` 等）
+- **Touch ID 原生指纹解锁**：侧边 FPC1264 指纹传感器，接入 macOS 系统设置指纹录入与锁屏解锁（`sheng-biometricd` + `AppleKeyStore` BioUnlock），内核直接只读使用平板原有 `modem:fpcliu` 固件。
+- **前后双摄像头 + ISP 调优**：前置 IMX596 + 后置 S5KJN1（Virtual UVC 1.1），支持 CDAF 自动对焦、AE/AWB/LSC 与 `LiuqinCamera` 调优工具。
+- **SLPI 环境光与重力传感器**：支持连续自动亮度与四向自动旋转（已修复 `liuqin-rotated` 避免将系统设置的 `144 Hz` 回退到 `120 Hz`，并合入参考自 `xin1104/oneplus-pad-pro-macos` 的息屏 0.5 Hz 低频休眠退避）。
+- **小米灵感触控笔 2 代**：支持 4096 级压感、倾斜、悬停、按键、16 ms 平滑拖拽与磁吸充电悬浮窗（`liuqin-pen-hud`）。
+- **麦克风降噪 + 触摸起手提频 + AWDL 零拷贝/抗误报 `Oerrs`**：全面提升日常流畅度、通话与隔空投送稳定性。
+
+---
 
 ## 支持状态
 
-✅ 支持　🟡 部分支持　❌ 暂不支持
+✅ 本分支实机验证　🟡 上游/社区已验证（待本分支联合回归）　❌ 暂不支持
 
-以下写的是 0.5.26，都来自同一台平板（12 GB + 256 GB，华星屏）：先从电脑临时启动过 35 次，再用安装包装好、自己开机，之后一路更新上来。别的内存、容量和屏幕见[支持的机型](#支持的机型)。记录在 [reports/ram-starts.md](reports/ram-starts.md) 和 [reports/installer-runs.md](reports/installer-runs.md)。
+> 本分支实机测试平台：**小米平板 6 Pro 12 GB + 512 GB 天马屏 (`m81_36_02_0a`)**。社区适配涵盖 12 GB（华星/天马）、8 GB（含低位内存实验，天马/华星）及 16 GB 配置。
 
-### 系统与性能
-
-| 状态 | 功能 | 说明 |
+| 状态 | 模块 | 说明 |
 | :---: | --- | --- |
-| ✅ | 系统 | macOS 27.3 测试版（26C5035r），开机自动登录到桌面，只有桌面，不再打开上次的访达窗口；只能运行 arm64 应用 |
-| ✅ | 处理器与内存 | 八核全部启用；12 GB 机型可用 10.98 GiB |
-| ✅ | 存储 | 装在内置存储里，文件和设置在重启后保留。安装程序会给 macOS 单独分一个区，安卓留多少自己选 |
-| ✅ | 状态栏 | MiPadTools：菜单栏显示处理器、内存、网速和整机功耗，点开是详细面板；随镜像自带，登录后自动打开。点面板右上角的叉或面板外面收起；有新版本时图标前面多一个绿色标记（标记还没有在平板上试过）。0.3.0 和更早的版本里，菜单栏放不下时读数会被收进“«”；从 0.4.10 起读数留在外面，面板里的“菜单栏常驻”开关可以关掉它，重启后保持所选（还没有在平板上试过） |
-| ✅ | 安装与开机 | 安装在平板上完成，装好以后不用电脑就能开机进 macOS。输完密码约 6 秒进桌面，之后约一分钟里各个程序陆续启动，会慢一些。安装时自己设账户、选语言和地区，以及只装 macOS，是 [@Dimerry](https://github.com/Dimerry) 在自己的平板上试过的，项目的平板上没有试过 |
-| ✅ | Mac & Android 双系统 | 开机先出现选择页，可以选 macOS、安卓或“安装与更新”，点屏幕或者按键；两边的数据互不影响。“恢复安卓”只在虚拟机里走通过。见[关于 Mac & Android 双系统](#关于-mac--android-双系统) |
-| ✅ | 在平板上更新 | 平板自己从本仓库下载新版本并更新，不用电脑，文件和设置都保留。见[关于更新](#关于更新) |
-| 🟡 | Apple 账户 | 能登录，重启后账户还在；iCloud 云盘（包括“桌面与文稿文件夹”）能同步，App Store 能下载，“查找”能用。登录后“查找”里没有平板的话，重启一次。iMessage 和 FaceTime 没有试过。0.1.20 和更早的版本登录不了，输完验证码后提示无法联系服务器，请先更新 |
-| ❌ | Apple 的系统更新、FileVault | 请关闭系统的自动更新 |
+| ✅ | 系统与存储 | macOS 27.3（`26C5035r`，arm64e 16K），内置 UFS 独立分区持久存储，支持 Mac & Android 双系统或单系统 |
+| ✅ | CPU / 内存 / 温控 | SM8475 八核全开，12 GB 可用 10.98 GiB；SM8475 真 TSENS 分离；4 档功率/温控策略 + 105/108°C 熔断 |
+| ✅ | GPU 与显示 | Adreno 730 `TurnipMetal` + 2 MiB GPU LLCC + 硬件 UBWC + TurnipMetal 1.3.0 编译器优化；系统设置原生 60 / 120 / 144 Hz |
+| ✅ | 触控 / 屏幕键盘 / 键盘盖 | 多点触控、弹出式虚拟键盘、官方键盘保护套（按键 + 三指触控板） |
+| ✅ | Wi-Fi / 蓝牙 / AWDL | WCN6855 2.4/5 GHz Wi-Fi、蓝牙、隔空投送（含零拷贝与 `Oerrs` 分类修复） |
+| ✅ | 充电与快充 | 电池电量/整机功耗遥测、小米/PD PPS 快充（45°C 温控降流；可 `sudo sysctl kern.fastcharge=0` 关闭） |
+| ✅ | 视频硬解/硬编 & USB 3.0 | QcomIris H.264/HEVC 硬解硬编、USB 3.0（5 Gbps）扩展坞、外接显示器 GPU 复制 |
+| ✅ | MiPadTools 状态栏 | 实时频率/温度/功耗监控、性能模式三档切换、自动旋转/自动亮度开关、一键进更新或 Fastboot |
+| 🟡 | Touch ID（FPC1264） | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)（已在其 8G/12G 实机验证），本分支联合构建中 |
+| 🟡 | 双摄（IMX596 + S5KJN1） | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)（Virtual UVC 1.1 + CDAF/ISP + `LiuqinCamera`），待本机回归 |
+| 🟡 | 自动亮度 / 自动旋转 / 触控笔 2 代 | 继承自 [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin)，已附加 144 Hz 保护与息屏低频退避，待本机回归 |
+| 🟡 | 扬声器与麦克风 | 有声音且含麦克风降噪；**无扬声器物理保护，请勿长时间最大音量外放** |
+| 🟡 | 睡眠与唤醒 | 电源键/合盖睡眠与唤醒可用；待机仍耗电，过夜建议插电或关机 |
+| ❌ | Apple 系统 OTA / FileVault / 定位 / AV1 硬解 | 请关闭 macOS 自动系统更新 |
 
-### 显示与输入
+---
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | 显示与图形 | Adreno 730 硬件加速，Metal 驱动是移植自一加平板项目的 TurnipMetal。从 0.5.26 起桌面合成和颜色转换快了很多，“天气”里云的马赛克也修好了。默认 HiDPI 缩放 1440 × 900；从 0.4.10 起也可以在系统设置里换别的分辨率，之前换了以后图标会反复闪 |
-| ✅ | 刷新率 | 从 0.5.26 起在“系统设置 → 显示器”里选 60、120 或 144 Hz，默认 120，更早的版本只有 60。144 Hz 的画面正常；测试时触摸在 144 Hz 下停过，之后补了屏幕要的设置，触摸再停会自动退回 120 Hz，这一处还没有确认过。画面复杂时每秒画不到那么多张 |
-| ✅ | 亮度 | 可以调节，没有自动亮度 |
-| ✅ | 触屏 | 多点触控 |
-| ✅ | 屏幕键盘 | 没有接键盘时，点输入框会从底部弹出，锁屏和开机的登录页也能用（登录页用的是系统自带的键盘） |
-| ✅ | 键盘保护套 | 按键和触控板可用；触控板最多识别三根手指，手势要设成“用三指轻扫” |
-| 🟡 | 外接显示器 | 从 0.4.10 起，用带 HDMI 或 DP 口的扩展坞、转接头接显示器，macOS 把它当作第二块屏幕，镜像或扩展在系统设置里选。0.5.26 改由显卡复制画面，拖窗口和鼠标更跟手。12 GB 的平板上用 C 转 DP 的扩展坞接 1920×1080 的显示器正常；HDMI、更高的分辨率和 8 GB、16 GB 的平板还没有试过，8 GB 上现在的做法不会出画面；没有声音 |
-| ❌ | 旋转、夜览、手写笔 | |
+## 实机跑分演进（UniXNU Bench v2.8）
 
-### 网络与外设
+所有跑分均在真机（小米平板 6 Pro 12 GB + 512 GB 天马屏）实测、公开可验证：
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | Wi-Fi | 从系统菜单连接 WPA2 网络，开机和睡眠唤醒后自动连上存过的网络；WPA3 已写好，没有试过。从 0.2.6 起每台平板用自己的 Wi‑Fi 地址，同一个网络里可以有几台；从旧版更新上来，这个地址会变一次，路由器上按它设过固定 IP 或白名单的要改一下。在有的网络里，同一个 Wi‑Fi 上的别的设备过一阵子会连不上平板（比如 SSH），平板自己上网不受影响 |
-| ✅ | 蓝牙 | 能发现和连接设备；配对在重启后是否保留还没有确认 |
-| ✅ | 隔空投送 | 能搜到设备、能接收照片和视频；一次收到几个时，要在“照片”里再点一下“导入所有新项目”。从平板往外发还没有确认 |
-| 🟡 | USB-C 外设 | 从 0.4.10 起插上扩展坞或转接头会自动切换，用来接鼠标、键盘、2.4G 接收器和硬盘；拔掉后回到向电脑输出启动日志，更早的版本里数据口只能输出日志。从 0.5.26 起支持 USB 3.0（5 Gbps），会自己认插头的方向，更早的是 USB 2.0。实测：扩展坞上的硬盘连在 5 Gbps，同时显示器有画面；2.4G 的鼠标和键盘正常；扩展坞的供电口可以给平板充电。直接用线接硬盘要用支持 USB 3 的线，充电线大多只有 USB 2.0。显示器占满线里的四对高速线时，USB 退回 2.0 |
+| 版本 | 关键变化 | 综合分 | CPU 单核 | CPU 多核 | 内存 | GPU |
+| --- | --- | :---: | :---: | :---: | :---: | :---: |
+| 基线 (`0.4.10`) | 早期版本基线 | ~6,500 | — | — | — | — |
+| `0.5.0-turbo` | 初期性能模式与调度调优 | 8,183 | 2,072 | 5,180 | 3,408 | 56,290 |
+| `0.6.0-turbo` | 上游 `0.5.26` + 4 档温控 + `vmm-hide=*` + 144 Hz | 11,393 | 3,392 | 8,019 | 4,284 | 64,831 |
+| `0.6.1-turbo` | **2 MiB GPU LLCC + 512 KiB HTW 真机激活**（注：含 `sched_profile=2` 与 `PerfPowerServices` 已知问题） | 11,220 | 3,118 | **8,161** | 4,112 | **66,263** |
+| `0.6.2` / `0.7.0` | 修复 `PerfPowerServices` 100% 死循环 + Mode 3 99°C + Adreno 730 UBWC 解锁 + TurnipMetal 1.3.0 编译器/autotune 优化 | *待实机更新* | — | — | — | — |
 
-### 电源
+---
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | 电池与充电 | 显示电量和功率；普通充电约 15 到 18 W。0.3.0 和更早的版本里，充电时系统显示的电量不往上走，离充满的时间也不对，0.4.10 改好了 |
-| ✅ | 快充 | 默认打开，小米充电器和支持 PPS 的 PD 充电器插上就用。发布前的测试版上实测：小米 33 W 的约 23 W，67 W 的充进电池约 45 W。电池到 45 °C、接口太热或合盖睡眠时，电流会降到约 2 A。别的牌子还没有试过，第一次用时请看着点；macOS 卡死时平板不会自己降电流，只剩充电固件的保护。不想快充，在“终端”里运行 `sudo sysctl kern.fastcharge=0`，到重启为止。有的平板充电固件版本不同，到 0.3.0 为止快充启动不了，一直不到 20 W（[#28](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/28)），从 0.4.10 起会先认出固件的编号，还没有在这样的平板上试过。在 0.1.20 上打开过快充的，关掉开关停不下来，请拔掉充电器再更新 |
-| 🟡 | 睡眠与唤醒 | 合盖或按电源键睡眠，开盖或按电源键唤醒，唤醒后要输密码。刚睡下就唤醒时，要等锁屏准备好才亮屏，最多约 5 秒；睡很久以后的唤醒还在观察。睡着时只有处理器停下，别的芯片还通着电：由一晚的读数推算，每小时约掉 7 % 的电，过夜请接着充电器或关机 |
-| ✅ | 温度保护 | 过热时自动降频。从 0.5.26 起处理器到 92 °C 才开始降，以前是 85 °C，所以平板会比以前热一点 |
-| 🟡 | 低电量模式 | 已写好，没有试过 |
+## 安装与更新
 
-### 影音
+详细步骤、分区说明和排障请阅读 **[docs/INSTALL.md](docs/INSTALL.md)**；自行编译请阅读 **[docs/BUILD.md](docs/BUILD.md)**。
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| 🟡 | 扬声器 | 有声音，音量在重启后保留；**没有扬声器保护，请勿长时间大音量播放** |
-| 🟡 | 麦克风 | 已接上，没有确认录音 |
-| 🟡 | 视频与录屏 | 从 0.5.26 起用芯片解码 H.264、HEVC 和 VP9（VP9 没有单独确认过），编码 H.264 和 HEVC，更早的版本全靠处理器。系统自带的录屏在平板上录出了完整的 2880×1800 文件，平均每秒 28 到 48 张，以前约 17 张（[#33](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/33)）；画面复杂时操作仍然会有些卡。这颗芯片没有 AV1 硬件解码 |
-| ❌ | 摄像头、手电筒 | |
-
-## 已知问题
-
-| 问题 | 现在的情况 |
-| --- | --- |
-| 8 GB 内存的平板，用 0.2.6 或更早的安装包装好后卡在苹果标志 | 0.3.0 修好了，华星屏和天马屏都要用它。已经卡住的不用重装：在开机的选择页点“安装与更新”，再点“检查更新”；或者[用电脑更新](docs/INSTALL.md#更新)，点“更新 macOS”，不要点“重新安装” |
-| 定位不能用，“天气”“地图”拿不到位置 | 原因还没有查到，可以先在“天气”里搜城市（[#27](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/27)） |
-| 只装 macOS（安卓留 0 GB）的平板，插电会自动开机，插着电关机会变成重启 | 原因是安装时去掉了安卓的启动部分，[@Dimerry](https://github.com/Dimerry) 提交了修复，还没有合并（[#48](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/pull/48)） |
-| 开机后日期不对 | 没有联网时日期是错的（项目的平板上每次都从 12 月 24 日开始），连上网自动改正 |
-| 连不上要用户名和密码的 Wi‑Fi（802.1X，常见于学校和公司） | 还不支持，安装程序和 macOS 里都一样，可以改用手机热点（[#12](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/12)） |
-| 连接 SMB 网络存储失败 | 有人反映，原因还没有查（[#15](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/15)） |
-| 屏幕键盘的大写锁定点了马上弹回 | 有人反映，还没有查；可以先用 shift 打大写（[#19](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/19)） |
-
-遇到别的问题，欢迎提 [Issue](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues)，写上内存、容量、屏幕和版本号。
-
-## 支持的机型
-
-小米平板 6 Pro 有几种内存、存储和屏幕。安装程序在安装和更新之前会自己检测平板，有对应的版本才继续；没有就提示，什么都不写。
-
-| 内存 | 存储 | 屏幕 | 状态 |
-| --- | --- | --- | --- |
-| 12 GB | 256 GB | 华星屏 | ✅ 项目自己的平板，实机测试 |
-| 12 GB | 其他容量 | 华星屏 | 🟡 **社区适配**，有人在 512 GB 的平板上装好并能正常开机（[#19](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/19)） |
-| 12 GB | 不限 | 天马屏 | 🟡 **社区适配**，[@ClozyA](https://github.com/ClozyA) 的 512 GB 平板用自己改的 0.1.7 进过桌面 |
-| 8 GB | 不限 | 天马屏 | 🟡 **社区适配**，要用 0.3.0 或更新的安装包。一台 128 GB 的（HyperOS 3.0.7）用 0.1.20 装好后卡在苹果标志，更新到 0.3.0 以后[进了桌面](reports/ram-starts.md#8-gb-天马屏0120-装好后卡在苹果标志)；[@Dimerry](https://github.com/Dimerry) 自己的 128 GB 平板用以前的版本就能进 macOS |
-| 8 GB | 不限 | 华星屏 | 🟡 **社区适配**，要用 0.3.0 或更新的安装包。[@cheems886](https://github.com/cheems886) 的 256 GB 平板用 0.4.10 全新安装，[进了桌面](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/45)，只装 macOS，蓝牙疑似不能用。以前用 0.1.20 装好后会卡在苹果标志（[#17](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/17)、[#18](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/pull/18)），[@Cocoeasy](https://github.com/Cocoeasy) 查到了原因，自己的平板用带修复的版本[进了桌面](reports/ram-starts.md#8-gb-华星屏社区实测) |
-| 16 GB | 不限 | 不限 | 🟡 **社区适配，还没有人试过**，要用 0.5.26 或更新的安装包；0.4.10 和更早的会提示“没有适合这台平板的版本”。内存表按一台 16 GB + 512 GB 华星屏平板读出的数据写成（[#40](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/issues/40)），只在电脑上检查过。以前的安装程序把它显示成“14.0 GB 内存（没见过）” |
-| 其他内存、没见过的屏幕 | | | ❌ 安装程序会提示并停下 |
-
-**社区适配**的意思是：由贡献者按自己的平板写成，项目作者没有这种平板，没有测试过。可能有功能不正常，也可能进不了 macOS。安装程序会先说明，由你决定要不要继续。安装会清空平板，请先备份，准备好小米的官方线刷包；试过以后欢迎提 Issue 说说结果。
-
-0.1.7 和更早的安装包没有这个检测，只适合 12 GB 华星屏。
-
-## 安装
-
-### 让 AI 助手引导安装或升级
-
-把下面这段发给能在你的电脑上运行命令的 AI 编程助手（它要遵守的规则在 [docs/AGENT-INSTALL.md](docs/AGENT-INSTALL.md)）：
-
-```text
-请先完整阅读 https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/blob/main/docs/AGENT-INSTALL.md，逐项向我确认平板型号、内存和容量、屏幕面板、给安卓留多少空间，以及这次是安装、更新还是恢复安卓。确认后再帮我把 macOS 装到小米平板 6 Pro。每次启动平板之前都先问我。
-```
-
-### 准备
-
-- 小米平板 6 Pro（`liuqin`，23046RP50C），已解锁 Bootloader；内存和屏幕见[支持的机型](#支持的机型)，8 GB 内存的要用 0.3.0 或更新的安装包
-- 一台装有 Google [Platform-Tools](https://developer.android.com/tools/releases/platform-tools)（`fastboot`）的电脑，Windows、macOS 或 Linux 都可以；一根 USB-C 数据线
-- 能上网的 Wi‑Fi：平板从 Apple 的服务器下载约 14 GB 系统文件
-- 充电器；先备份平板上的全部数据，安装会清空它
-- 安装包 [`installer.img`](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest/download/installer.img)（约 110 MB），在本仓库的[最新 Release](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest) 里；校验值在同一页的 [`installer.json`](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest/download/installer.json)
-
-### 步骤
-
-1. **启动安装程序**：平板关机，按住 **音量下 + 电源** 进 fastboot，接上电脑，运行下面这一条。它只在内存里运行，不写平板。
-
+### 快速步骤
+1. 平板已解锁 Bootloader，备份全部数据（首次安装会清空数据，更新保留全部数据）。
+2. 平板关机后按住 **音量下 + 电源键** 进入 fastboot，连接电脑后运行（仅内存启动，不改写分区）：
    ```sh
    fastboot boot installer.img
    ```
+3. 在平板安装界面选择：
+   - **首次安装**：点「安装 macOS」，选择安卓保留空间（0 GB 为单系统，16 GB 及以上为双系统）、语言地区与账户，连 Wi-Fi（支持填 HTTP 代理）后自动下载安装。
+   - **无损更新**：点「更新 macOS」，保留全部 macOS 应用、文件、设置及安卓分区。
 
-   在 `fastboot` 所在的文件夹里运行；Windows PowerShell 写成 `.\fastboot`，macOS 和 Linux 写成 `./fastboot`。
-
-2. **在平板上安装**：点“安装 macOS”，选给安卓留多少空间（双系统默认 16 GB；选 0 GB 就是只装 macOS 的单系统），选语言和地区，再选“使用默认账户”（`admin` / `admin`）或者自己设置管理员用户名和密码，连 Wi‑Fi，确认。平板自己下载、写入、核对。中途断开可以接着装。
-3. **开机选系统**：重新启动后先出现选择页，点一下要进的系统，或者按一下对应的键：**音量上**进 macOS，**音量下**进安卓，**电源键**进“安装与更新”。
-4. **改密码**：用了默认账户的话，账户和密码都是 `admin`，装好以后请马上改，方法见[账户和密码](docs/INSTALL.md#账户和密码)。自动登录存的还是旧密码：想继续开机直接进桌面，改完要重新选一次“自动以此身份登录”。自己设置过账户的，用安装时设的用户名和密码。
-
-| 平板上的安装程序 | 开机选择页 |
-| :---: | :---: |
-| <img src="docs/images/installer.png" alt="平板上的安装程序" width="440"> | <img src="docs/images/start-page.png" alt="开机选择页" width="440"> |
-
-每一页怎么点、会写哪些分区、出错时怎么办，都在[安装说明](docs/INSTALL.md)。
-
-开发者自己构建和仓库结构见[构建说明](docs/BUILD.md)。平板是用安装程序装的，又想换上自己构建的启动镜像，要先[读回平板上的数据种子](docs/SEED-READBACK.md)，否则镜像认不出原来的数据。用安装程序安装和更新的不用管这个。
+---
 
 ## 关于 Mac & Android 双系统
 
-macOS 和安卓装在同一台平板里，各用各的空间，每次开机选一个进。安卓还是平板原来的那个系统和版本，只是数据清空了。
+- 安装时可自由滑动调整安卓保留空间；设为 `0 GB` 即纯 macOS 单系统。
+- 开机选择页支持触控或按键：**音量上**进 macOS、**音量下**进 Android、**电源键**进「安装与更新」。
+- 首次进入 Android 需在小米 Recovery 中选择「清除数据」（仅格式化安卓区，不影响 macOS）。
+- 使用双系统时请勿接受 Android OTA 系统更新，以免覆盖启动槽位。
 
-**配置**
+---
 
-1. **分空间**：安装时有一页“给安卓留多少空间？”，拖动滑块或点按钮。默认给安卓 16 GB，剩下的全部给 macOS；安卓里要装很多应用就多留一些。0–16 GB 之间滑块会磁吸到 0 GB 或 16 GB，不会出现 1–15 GB。选 **0 GB** 就是只装 macOS 的单系统：不给安卓留空间，开机选择页没有安卓入口。以后想用回安卓，先在“安装与更新”里点“把空间还给安卓”，再用电脑刷小米的官方线刷包。以后要改比例只能重新安装。
-2. **第一次进安卓**：重新启动，在选择页点 Android（或按**音量下**）。平板会进小米的 recovery，因为安卓的数据分区还没有格式化。选“清除数据”，再重新启动，在选择页再点一次 Android，然后像新平板一样设置。这一步只清安卓自己的空间，macOS 里的文件和设置都在。只有第一次需要这样做。
+## 许可与免责声明
 
-**切换系统**：重新启动，在选择页点要进的那个。
-
-| 系统 | 点卡片，或者按 |
-| --- | --- |
-| macOS | 音量上 |
-| Android | 音量下 |
-| 安装与更新 | 电源键 |
-
-**用双系统时**
-
-- 不要接受安卓的系统更新。更新会切到另一套启动分区，开机就没有选择页了
-- 两边的文件互相看不到，要用网盘或局域网传
-- 更新 macOS 不影响安卓
-- 不想要 macOS 了，在选择页进“安装与更新”，点“恢复安卓”：空间全部还给安卓，两边的数据都会清空
-
-## 关于更新
-
-更新在平板上直接做，不用电脑，需要连着 Wi‑Fi。文件、软件、设置、账户和密码都保留，安卓也不动。
-
-**从 macOS 里更新**（0.1.3 或更新的版本）
-
-1. 点开菜单栏的 MiPadTools。有新版本时，它的图标前面有一个绿色标记（从 0.2.6 起），面板里标题旁边的版本号会变成“↑ 新版本号”；想马上查，点它右上角的 ⋯，再点“检查更新”
-2. 点“↑ 新版本号”，会打开更新说明的窗口。右下角有“重启并更新”，点它并确认，平板会直接打开更新页。已经是最新版本时没有这个按钮；面板上的“重启到 Fastboot”是用电脑刷机时用的，不是更新
-3. 连上 Wi‑Fi，点“下载并更新”，约 110 MB，下载完会接着更新；如果停在“你想做什么？”这一页，点“更新 macOS”
-4. 显示“更新好了”以后点“重新启动”，在选择页进 macOS
-
-**从选择页更新**：重新启动，点“安装与更新”（或按**电源键**），再点“检查更新”，后面和上面的第 3、4 步一样。进不了 macOS 时也可以这样更新。
-
-**连不上 GitHub**：先再试一次，或者换一个网络，比如手机热点；0.1.4 开始还可以填 HTTP 代理。都不行就在电脑上下载新的 `installer.img`，平板进 fastboot，运行 `fastboot boot installer.img`，点“更新 macOS”。
-
-**更新中断或想退回旧版**：中断了就再打开“安装与更新”，点“继续安装”，数据还在。想退回去，从电脑启动旧版的 `installer.img`，点“更新 macOS”。
-
-macOS 自己的“软件更新”装不上，请在系统设置里关掉自动更新。
-
-## 赞助
-
-适配和调试都在一台真机上一点点试出来。如果这个项目对你有帮助，欢迎赞助，完全自愿，感谢支持。
-
-<div align="center">
-<table>
-<tr><th>微信赞赏</th></tr>
-<tr><td align="center"><img src="docs/images/sponsor-wechat.jpg" height="300" alt="微信赞赏码"></td></tr>
-</table>
-</div>
-
-## 更新历史
-
-| 日期 | 变化 |
-| --- | --- |
-| 2027-01-01 | [0.5.26](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.5.26)：扩展坞和硬盘支持 USB 3.0，可以和显示器同时用。内屏可以选 60、120、144 Hz。看视频和录屏改用芯片的硬件编解码。桌面更顺，外接显示器更跟手。修好“天气”里云的马赛克。加入 16 GB 内存的平板，还没有人试过 |
-| 2026-12-31 | [0.4.10](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.4.10)：接扩展坞可以用鼠标、键盘、2.4G 接收器和硬盘，12 GB 的平板还能接显示器。内屏可以换分辨率，不再闪。充电时系统电量会跟着涨，离充满的时间也对了。MiPadTools 的读数可以常驻菜单栏。有的平板快充一直不到 20 W，这一版换了认固件的办法，还没有在那样的平板上试过 |
-| 2026-12-30 | [0.3.0](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.3.0)：修好 8 GB 内存的平板装好后卡在苹果标志。12 GB 的平板没有功能变化 |
-| 2026-12-30 | [0.2.6](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.2.6)：可以登录 Apple 账户，iCloud 云盘、App Store 和“查找”都能用。快充默认打开，太热、合盖或关掉开关时会停下来。每台平板用自己的 Wi‑Fi 地址，开机后更稳定地自动连上。开机只显示桌面，不再打开上次的访达窗口。MiPadTools 可以点叉或点旁边收起，有新版本时菜单栏显示绿色标记，去掉了鼠标和触控板反向 |
-| 2026-12-30 | [0.1.20](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.20)：输完密码不再黑屏，从登录到壁纸画好由约 23 秒缩短到约 6 秒；忙的时候内存跑得更快。睡眠唤醒后自动重连 Wi‑Fi，亮屏时直接是锁屏，不会先露出桌面。可以在系统设置里改用户名和密码，登录页有屏幕键盘。安装程序会自动检测机型，支持社区适配的 8 GB 内存和天马屏，安装时可以自己设账户、语言和地区，或者只装 macOS |
-| 2026-12-28 | [0.1.7](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.7)：修好安装程序里 Wi‑Fi 识别不全、macOS 里搜不到手机热点的问题 |
-| 2026-12-28 | [0.1.6](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.6)：没有活动时隐藏灵动岛的黑胶囊；让出 HyperOS 3 底层固件占用的内存 |
-| 2026-12-28 | [0.1.5](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.5)：进 macOS 后也能搜到 2.4 GHz 的 12、13 频道的 Wi‑Fi |
-| 2026-12-28 | [0.1.4](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.4)：开机选择页改成三张一样大的卡片，点一下或者按一下对应的键就进，没有倒计时。检查更新改走更容易连上的地址，连不上时可以重试、换网络或填 HTTP 代理 |
-| 2026-12-28 | [0.1.3](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.3)：在平板上更新。菜单栏的 MiPadTools 显示版本号、提示新版本，一键重启进更新页 |
-| 2026-12-28 | [0.1.2](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/tag/0.1.2)：第一次在平板上完整装好并自己开机。修好 0.1.0 的安装程序黑屏、用不了 Wi‑Fi、接着键盘保护套时触摸失灵；连上的 Wi‑Fi 不能上网会当场说明，下载时可以停下换网络 |
-| 2026-12-28 | 第一个安装包 0.1.0。它在平板上是黑屏，请用 0.1.2 |
-| 2026-12-27 | 新的安装方式：电脑只运行一条 `fastboot boot installer.img`，其余在平板上点；可以选给安卓留多少空间；开机选 macOS 或安卓；在平板上更新 |
-| 2026-12-27 | 隔空投送可以接收照片和视频；修好屏幕键盘和网页小图标缺块的问题 |
-| 2026-12-27 | 状态栏软件改名 MiPadTools，有了自己的图标，随镜像自带并在登录后打开 |
-| 2026-12-27 | 可用内存从 9.62 GiB 增加到 10.98 GiB；蓝牙可用；显卡驱动预先编译常用着色器，桌面不再长时间停顿 |
-| 2026-12-27 | 换用一加平板项目的 TurnipMetal 显卡驱动；屏幕键盘改成 MacBook 布局；每台平板有自己的编号 |
-| 2026-12-26 | 过热自动降频；弹出式屏幕键盘，锁屏可用；新的 Wi-Fi 协议栈；状态栏软件；睡眠后重新锁屏 |
-| 2026-12-26 | Wi-Fi 联网，Safari 和“照片”能打开；亮度可调；电源键睡眠和唤醒；键盘保护套的按键和触控板可用 |
-| 2026-12-25 | 显卡启动，第一次看到桌面；改为横屏，触屏可用 |
-| 2026-12-25 | 第一次在平板上启动内核，第一次把 macOS 写入内置存储 |
-
-逐次启动的记录见 [reports/ram-starts.md](reports/ram-starts.md)，和一加平板项目的功能对照见 [reports/onepluspad-gap.md](reports/onepluspad-gap.md)。
-
-## 鸣谢
-
-这个项目是站在很多人的工作上做出来的。下面是实际用到或参考过的项目，感谢它们的作者和贡献者。
-
-**移植的基础**
-
-| 项目 | 用在哪里 |
-| --- | --- |
-| [UniXNU/UniXNU](https://github.com/UniXNU/UniXNU) | 让 macOS 在这类平板上启动的公共核心：内核补丁、系统配置和构建系统 |
-| [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng) | 小米平板 6S Pro 的移植，音频、电池、Wi-Fi 接口、外接显示器等许多部分以它为底 |
-| [Dimerry/UniXNU-liuqin](https://github.com/Dimerry/UniXNU-liuqin) | 小米平板 6 Pro 的移植，本仓库从它开始 |
-| [jcs66/UniXNU-liuqin-ipados27](https://github.com/jcs66/UniXNU-liuqin-ipados27) | 同型号平板的移植：存储、USB、Wi-Fi 底层和睡眠唤醒的实机参数 |
-| [Dimerry](https://github.com/Dimerry)、[ClozyA](https://github.com/ClozyA)、[qyxxw998](https://github.com/qyxxw998)、[Cocoeasy](https://github.com/Cocoeasy) | 本仓库的社区适配：8 GB 内存的布局、天马屏、其他容量；找到并修复 8 GB 华星屏卡在苹果标志的原因（Cocoeasy）；安装时自己设置账户、语言和地区，以及只装 macOS（Dimerry） |
-| [1696108518/UniXNU-liuqin-ipados27](https://github.com/1696108518/UniXNU-liuqin-ipados27) | 同型号平板的移植：12 GB 型号的内存布局 |
-| [verssionhack/unixnu-liuqin](https://github.com/verssionhack/unixnu-liuqin) | 同型号平板的移植，参考了它的实机结果 |
-| [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) | 一加平板 2 Pro 的移植：TurnipMetal 显卡驱动、弹出式屏幕键盘、内存和睡眠的做法，以及在平板上安装和更新的方式。本页的结构也参照它的首页 |
-| [yzddmr6/ErhaiStatus](https://github.com/yzddmr6/ErhaiStatus) | 菜单栏状态软件，MiPadTools 就是在它上面改的 |
-
-**引导和驱动**
-
-| 项目 | 用在哪里 |
-| --- | --- |
-| [UniXNU/uefi-sheng](https://github.com/UniXNU/uefi-sheng)、[Project-Silicium/Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)、[tianocore/edk2](https://github.com/tianocore/edk2) | 引导固件 |
-| [ShengUfs](https://github.com/UniXNU/ShengUfs)、[QcomDwc3](https://github.com/UniXNU/QcomDwc3)、[ShengHidInput](https://github.com/UniXNU/ShengHidInput)、[ShengNovatekTouch](https://github.com/UniXNU/ShengNovatekTouch)、[SoftwareAES](https://github.com/UniXNU/SoftwareAES) | 存储、USB、输入、触摸和加密 |
-| [Ath12kWifi](https://github.com/UniXNU/Ath12kWifi)、[torvalds/linux](https://github.com/torvalds/linux) 的 ath11k | Wi-Fi 和点对点 Wi-Fi |
-| [QcaBluetooth](https://github.com/UniXNU/QcaBluetooth)、[daimile2/renoir_xnu_bluethooth](https://github.com/daimile2/renoir_xnu_bluethooth)、[ianchb/sm8550-mainline](https://github.com/ianchb/sm8550-mainline)、[ianchb/debian-sheng](https://github.com/ianchb/debian-sheng)、[bluez/bluez](https://github.com/bluez/bluez) | 蓝牙 |
-| [Mesa](https://gitlab.freedesktop.org/mesa/mesa)（Turnip）、[UniXNU/AdrenoMetal](https://github.com/UniXNU/AdrenoMetal)、[llvm/llvm-project](https://github.com/llvm/llvm-project) | 显卡驱动和着色器编译器 |
-| [lenzhang/UniXNU-xiaomipad8pro](https://github.com/lenzhang/UniXNU-xiaomipad8pro)、[Droid-VM/UniXNU](https://github.com/Droid-VM-UniXNU/UniXNU)、[Thxsry/unixnu-elden](https://github.com/Thxsry/unixnu-elden) | 显卡驱动里的几个 Mesa 补丁 |
-| [yzddmr6/linux-sm8450-liuqin](https://github.com/yzddmr6/linux-sm8450-liuqin)、[yzddmr6/xiaomipad-6pro-mainline](https://github.com/yzddmr6/xiaomipad-6pro-mainline) | 小米平板 6 Pro 的主线 Linux：键盘保护套、扬声器、外接显示器、快充流程和板级资料；安装程序就运行在它的内核上 |
-| [linux-apfs/linux-apfs-rw](https://github.com/linux-apfs/linux-apfs-rw) | 安装程序的 `apfs.ko`：在平板上把选好的账户、语言和地区写进新的数据卷 |
-| [FFT-infra/QcomXnuUsbDebug](https://github.com/FFT-infra/QcomXnuUsbDebug)、[AsahiLinux/m1n1](https://github.com/AsahiLinux/m1n1) | 经 USB 输出启动日志 |
-| [linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware) | 蓝牙固件 |
-| [lvgl/lvgl](https://github.com/lvgl/lvgl)、[DaveGamble/cJSON](https://github.com/DaveGamble/cJSON)、[Ubuntu](https://ubuntu.com)、[notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) | 安装程序的界面、工具和字体 |
-| [blacktop/ipsw](https://github.com/blacktop/ipsw) | 下载和解开 Apple 的系统文件 |
-
-各部分的来源、提交号和许可写在对应目录的说明里。如果漏了你的项目，请提 Issue 告诉我们。
-
-## 许可
-
-项目主体采用 BSD-2-Clause-Patent（见 [LICENSE](LICENSE)），`drivers/`、`firmware/`、`hal/`、`userland/` 等目录里的组件保留各自的许可和来源说明。仓库不包含、也不分发 Apple 的系统文件；它们由你的平板（或你的 Mac）从 Apple 下载，在本机组装，组装出来的镜像不要发给别人。
-
-## 免责声明
-
-<details>
-<summary>构建、安装或使用本项目，即表示你已阅读并同意以下条款（点击展开）</summary>
-
-- 本项目是实验性的，按“现状”提供，不附带任何明示或默示的担保。
-- 解锁 Bootloader 和安装第三方系统都有风险，可能丢失全部数据、平板无法启动、失去保修，或带来其他损失。请自己判断能否接受，并在安装前备份。
-- 作者和贡献者不对因安装或使用本项目产生的任何损失承担责任，也不提供售后支持。
-- 本项目与 Apple、小米、Qualcomm 都没有关联，也没有得到它们的认可。macOS 是 Apple Inc. 的商标。使用 Apple 的软件须遵守它的许可协议，是否符合由你自己确认。
-
-</details>
+- 项目主体采用 **BSD-2-Clause-Patent**（见 [LICENSE](LICENSE)）；`drivers/`、`firmware/`、`hal/`、`userland/`、`userland/metal/mesa/` 等目录内组件保留各自的原始许可证（包括 BSD-2-Clause-Patent、MIT、GPL-2.0-only 等），详情见 **[CREDITS.md](CREDITS.md)**。
+- 本仓库与 Apple Inc.、小米集团、Qualcomm 无任何隶属或授权关系。
+- 刷机与运行第三方内核存在数据丢失及硬件风险，请自行备份并评估风险；**无扬声器物理保护，请勿长时间满音量播放；Mode 3 跑分模式仅建议短时散热良好环境下使用**。

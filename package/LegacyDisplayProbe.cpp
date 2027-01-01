@@ -542,6 +542,9 @@ extern void sheng_dpu_probe(void);
 extern void sheng_board_clock_probe(void);
 extern void sheng_usb_probe(void);
 extern void sheng_adsp_probe(void);
+extern void sheng_slpi_probe(void) __attribute__((weak_import));
+extern void sheng_camera_probe(void) __attribute__((weak_import));
+extern "C" void sheng_fingerprint_probe(void) __attribute__((weak_import));
 extern void sheng_battery_probe(void);
 extern void sheng_audio_probe(void);
 extern "C" void sheng_software_aes_probe(void) __attribute__((weak_import));
@@ -741,9 +744,11 @@ void native_legacy_display_late_probe(void) {
     native_touch_probe();
     sheng_usb_probe();
     sheng_adsp_probe();
+    if (sheng_slpi_probe) sheng_slpi_probe();
     if (sheng_dp_probe) sheng_dp_probe();   // before the battery service, which carries the dock's alt mode notifications
     sheng_battery_probe();
     sheng_audio_probe();
+    if (sheng_camera_probe) sheng_camera_probe();
     liuqin_adreno_start_optional();
     if (liuqin_wifi_start_optional) liuqin_wifi_start_optional();
     if (liuqin_video_start) liuqin_video_start();   // the hardware codecs (hw-video=0: macOS's own)
@@ -758,6 +763,7 @@ void native_legacy_display_late_probe(void) {
 #endif
     sheng_keyboard_probe();
     sheng_backlight_probe();
+    if (sheng_fingerprint_probe) sheng_fingerprint_probe();
     liuqin_status_probe();
     native_hid_input_probe();
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;

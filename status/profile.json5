@@ -36,7 +36,8 @@
     // The Wi-Fi interface is an Ethernet one to macOS (drivers/LiuqinWifi).
     network_classes: { ShengWifiInterface: "wifi" },
   },
-  // package/LiuqinStatus.cpp: 0 = Balanced (92C), 50 = High Performance (94C + DDR 3196 MHz), 100 = Smart Bench (96C + instant peak)
+  // package/LiuqinStatus.cpp: 0 = Balanced (92/85C), 50 = High Performance (94/90C + DDR 3196 MHz), 100 = Smart Bench (99/99C + instant peak)
+  // userland/rotate/liuqin-rotated.m + package/SlpiProbe.cpp + package/AppleARMBacklight.cpp (from Dimerry/UniXNU-liuqin)
   controls: [
     {
       id: "turbo-mode",
@@ -47,6 +48,26 @@
       set: "set-turbo-level",
       level: "turbo-level",
       levels: [50, 100],
+    },
+    {
+      id: "auto-rotate",
+      kind: "preference-toggle",
+      label: { en: "Auto-Rotate", "zh-Hans": "自动旋转" },
+      symbol: "rectangle.portrait.rotate",
+      domain: "org.liuqin.rotated",
+      key: "Locked",
+      invert: true,
+      notify: "org.liuqin.rotated.changed",
+    },
+    {
+      id: "auto-brightness",
+      kind: "preference-toggle",
+      label: { en: "Auto-Brightness", "zh-Hans": "自动亮度" },
+      symbol: "sun.max",
+      domain: "org.liuqin.rotated",
+      key: "AutoBrightnessOff",
+      invert: true,
+      notify: "org.liuqin.rotated.changed",
     },
   ],
   // package/LiuqinStatus.cpp

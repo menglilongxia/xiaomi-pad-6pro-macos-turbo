@@ -714,12 +714,97 @@ input_objects = [hid_late, keyboard_late, OUT / 'hid-bindings.o', OUT / 'hid-add
     [SRC / (stem + '.o') for stem in ('TouchProbe', 'ButtonProbe', 'GeniSpi', 'NvtProtocol', 'NvtTouchCore', 'NvtFirmware')]
 print(f'HID: {len(hid_bindings)} original IOHIDDevice bindings, vtables {hid_vtables} match the original diversities')
 
+# Native macOS IOHIDEventService graphics-tablet stylus service (LiuqinPenService.cpp):
+# emits NXEventExt (left/right click, double-click, drag, hover, proximity, 16-bit 4096-level pressure & tilt).
+pen_abi_path = Path(__file__).resolve().with_name(f'hid-event-service-{BUILD}.json')
+if MACOS and pen_abi_path.is_file():
+    PEN_DIR = OUT / 'pen'
+    PEN_DIR.mkdir(exist_ok=True)
+    pen_macsdk = Path(os.environ.get('UNIXNU_MACOS_SDK') or
+                      run(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip())
+    pen_khdrs = pen_macsdk / 'System/Library/Frameworks/Kernel.framework/Headers'
+    pen_inc = PEN_DIR / 'sdk-hdrs'
+    (pen_inc / 'IOKit').mkdir(parents=True, exist_ok=True)
+    for sub in ('IOKit/hidevent', 'IOKit/hidsystem', 'HIDDriverKit'):
+        dst = pen_inc / sub
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        dst.symlink_to(pen_khdrs / sub)
+    tc_dst = pen_inc / 'TargetConditionals.h'
+    if tc_dst.exists() or tc_dst.is_symlink():
+        tc_dst.unlink()
+    tc_dst.symlink_to(pen_macsdk / 'usr/include/TargetConditionals.h')
+
+    pen_command, pi = [], 0
+    while pi < len(hid_command):
+        val = hid_command[pi]
+        if val == hid_source:
+            pen_command.append(str(ROOT / 'kits/sheng/LiuqinPenService.cpp'))
+        elif val in ('-o', '-MF'):
+            pen_command += [val, str(PEN_DIR / ('LiuqinPenService.o' if val == '-o' else 'LiuqinPenService.d'))]
+            pi += 1
+        elif val != '-DNATIVE_HID_SOURCE_API=1':
+            pen_command.append(val)
+        pi += 1
+    pen_command += ['-I', str(pen_inc), '-I', str(ROOT / 'kits/sheng'), '-Wno-deprecated-declarations', '-Wno-incompatible-sysroot']
+    run(pen_command, cwd=r['directory'])
+
+    pen_abi = json.loads(pen_abi_path.read_text())
+    pen_slots = [(int(t, 16), int(d, 16)) for t, d in pen_abi['slots']]
+    pen_pure = {i for i, (t, _) in enumerate(pen_slots) if t == PURE_TARGET}
+    pen_bindings = {n: int(v, 16) + slide for n, v in pen_abi['bindings'].items()}
+    pen_by_div = {}
+    for i, (_, d) in enumerate(pen_slots):
+        pen_by_div.setdefault(d, []).append(i)
+    pen_raw = (PEN_DIR / 'LiuqinPenService.o').read_bytes()
+    pen_found = object_symbols(pen_raw)
+    pen_vtables = [n for n, _, k in pen_found if n.startswith('__ZTV') and k != 1 and '9MetaClassE' not in n]
+    pen_slot_of = {}
+    for vt_name in pen_vtables:
+        for i, entry in enumerate(object_vtable(pen_raw, pen_found, vt_name, len(pen_slots))):
+            if entry and '17IOHIDEventService' in entry[0]:
+                require(pen_slot_of.setdefault(entry[0], i) == i, f'{entry[0]}: one slot in every owned vtable')
+    for name in sorted({n for n, _, k in pen_found if k == 1 and ('17IOHIDEventService' in n)} - set(pen_bindings)):
+        if name in pen_slot_of:
+            slot = pen_slot_of[name]
+        else:
+            matches = pen_by_div.get(discriminator(name[1:]), [])
+            require(len(matches) == 1, f'{name}: one original IOHIDEventService slot with its discriminator')
+            slot = matches[0]
+        require(slot not in pen_pure, f'{name}: not an abstract original slot')
+        pen_bindings[name] = pen_slots[slot][0] + slide
+    for vt_name in pen_vtables:
+        entries = object_vtable(pen_raw, pen_found, vt_name, len(pen_slots))
+        require(all(entries), f'{vt_name}: at least the {len(pen_slots)} IOHIDEventService entries')
+        for i, (name, word) in enumerate(entries):
+            require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == pen_slots[i][1],
+                    f'{vt_name} slot {i} ({name}) signed with the original diversity {pen_slots[i][1]:#x}')
+            if '17IOHIDEventService' in name:
+                require(pen_bindings.get(name) == pen_slots[i][0] + slide, f'{vt_name} slot {i} ({name}) is the original entry')
+    PEN_DATA = {'__ZN17IOHIDEventService10gMetaClassE', '__ZTV17IOHIDEventService'}
+    pen_text, pen_addresses = '.text\n.p2align 2\n', ''
+    for name, va in sorted(pen_bindings.items()):
+        if name in PEN_DATA:
+            pen_addresses += f'.globl {name}\n.set {name}, {va:#x}\n'
+        else:
+            pen_addresses += f'.globl {name}.original\n.set {name}.original, {va:#x}\n'
+            pen_text += f'.globl {name}\n{name}:\n bti c\n b {name}.original\n'
+    (PEN_DIR / 'pen-bindings.S').write_text(pen_text)
+    (PEN_DIR / 'pen-addresses.S').write_text(pen_addresses)
+    for stem in ('pen-bindings', 'pen-addresses'):
+        run(['xcrun', 'clang', '-target', TRIPLE, '-isysroot', sdk, '-c', PEN_DIR / (stem + '.S'), '-o', PEN_DIR / (stem + '.o')])
+    pen_late = PEN_DIR / 'LiuqinPenService.late.o'
+    run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_LiuqinPenService.cpp',
+         PEN_DIR / 'LiuqinPenService.o', pen_late])
+    input_objects += [pen_late, PEN_DIR / 'pen-bindings.o', PEN_DIR / 'pen-addresses.o']
+    print(f'PEN: {len(pen_bindings)} original IOHIDEventService bindings, vtables {pen_vtables} match all {len(pen_slots)} original diversities')
+
 # Board drivers: SM8475 EPSS CPUFreq, KTZ8866 Backlight, DPU timing probe, PMK8350 RTC, ADSP+Battery, USB OTG, and TM touch fallback.
 board_dir = OUT / 'board'
 board_dir.mkdir(exist_ok=True)
 KITS = ROOT / 'kits/sheng'
 board_objects = []
-for stem in ('CpuFreqProbe', 'MemorySpeed', 'ThermalProbe', 'BacklightProbe', 'DisplayTimingProbe', 'BoardClock', 'AdspProbe', 'BatteryProbe',
+for stem in ('CpuFreqProbe', 'MemorySpeed', 'ThermalProbe', 'BacklightProbe', 'DisplayTimingProbe', 'BoardClock', 'AdspProbe', 'SlpiProbe', 'BatteryProbe',
              'AudioProbe', 'LiuqinKeyboard') + (('LiuqinSleep',) if MACOS else ()):
     compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'))
     board_objects.append(board_dir / (stem + '.o'))
@@ -739,14 +824,31 @@ if (BLUETOOTH / 'include/qbt.h').is_file():
         ['python3', DEVICE / 'scripts/build-qca-bluetooth.py', BLUETOOTH, board_dir / 'qca-bluetooth', '--tree', ROOT],
         text=True).splitlines() if line.startswith('OBJ ')]
     print('Bluetooth (liuqin QCA6490): BluetoothProbe + QcaBluetooth (QCA_WCN6855)')
+battery_sources = {
+    'ShengBattmgr': ('ShengBattmgr.c', 'ShengBattmgr.h'),
+    'ShengChargeAuth': ('ShengChargeAuth.c', 'ShengChargeAuth.h'),
+    'ShengBattery': ('ShengBattery.cpp', 'ShengBattmgr.h', 'ShengChargeAuth.h', 'BatteryReserve.h', 'ConnectorTemp.h', 'LiuqinStatus.h', 'PenChargeDecode.h'),
+}
+battery_revisions = {
+    stem: f"liuqin-{stem}-" + hashlib.sha256(
+        b''.join(bytes.fromhex(sha(KITS / name)) for name in names)
+    ).hexdigest()
+    for stem, names in battery_sources.items()
+}
 for stem in ('AppleARMBacklight', 'ShengBattery', 'ShengAudioService', 'ThermalLevel', 'LiuqinStatus'):
-    compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'))
+    extra = (f'-DLIUQIN_POWER_REVISION="{battery_revisions[stem]}"',) if stem == 'ShengBattery' else ()
+    compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)
     run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol=__GLOBAL__sub_I_{stem}.cpp',
          board_dir / (stem + '.o'), board_dir / (stem + '.late.o')])
     board_objects.append(board_dir / (stem + '.late.o'))
 for stem in ('GeniI2c', 'Wn8030', 'QcomMdt', 'FatVolume', 'QcomSmem', 'QcomSmp2p', 'QcomGlink', 'QcomQmp', 'QcomRpmh',
              'ShengBattmgr', 'ShengChargeAuth', 'ShengGpr', 'ShengAudioReach', 'LiuqinCs35l41', 'LiuqinScmLock'):
-    compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'))
+    extra = ()
+    if stem == 'ShengBattmgr':
+        extra = (f'-DLIUQIN_BATTMGR_REVISION="{battery_revisions[stem]}"',)
+    elif stem == 'ShengChargeAuth':
+        extra = (f'-DLIUQIN_CHARGE_AUTH_REVISION="{battery_revisions[stem]}"',)
+    compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'), extra=extra)
     board_objects.append(board_dir / (stem + '.o'))
 # The start screen, drawn by the same code in the firmware.
 BOOT_SCREEN = DEVICE / 'firmware/Platforms/Xiaomi/liuqinPkg/Drivers/BootScreenDxe'
@@ -777,6 +879,18 @@ board_objects.append(board_dir / 'LoginLog.o')
 # The desktop's programs before the others after a login.
 compile_c(KITS / 'LoginFirst.c', board_dir / 'LoginFirst.o', 'bsd/DEVELOPMENT/kern_exec.o.json')
 board_objects.append(board_dir / 'LoginFirst.o')
+# Optional embedded SLPI sensors archive (ZSF1); when empty, SlpiProbe loads /Library/Application Support/LiuqinSensors/sensors.zsf1 at runtime.
+slpi_fs_env = os.environ.get('LIUQIN_SENSORS_FS')
+slpi_fs_path = Path(slpi_fs_env) if slpi_fs_env and Path(slpi_fs_env).is_file() else None
+slpi_fs_bytes = slpi_fs_path.read_bytes() if slpi_fs_path else b''
+(board_dir / 'SlpiSensorsFs.c').write_text(
+    '/* Optional embedded SLPI sensors ZSF1 archive. */\n#include <stdint.h>\n'
+    f'const uint32_t native_slpi_sensors_fs_size = {len(slpi_fs_bytes)}u;\n'
+    f'__attribute__((section("__BOOTDATA,__data"))) const uint8_t native_slpi_sensors_fs[{max(1, len(slpi_fs_bytes))}] = {{'
+    + (','.join(str(b) for b in slpi_fs_bytes) if slpi_fs_bytes else '0') + '};\n'
+)
+compile_c(board_dir / 'SlpiSensorsFs.c', board_dir / 'SlpiSensorsFs.o')
+board_objects.append(board_dir / 'SlpiSensorsFs.o')
 tm_bytes = tm_fw.read_bytes()
 (board_dir / 'NvtFirmwareTm.c').write_text(
     '/* Generated vendor TM touch firmware; build output only. */\n#include <stdint.h>\n'
@@ -1109,6 +1223,41 @@ if MACOS:
                     DEVICE / 'drivers/LiuqinWifi/ath11k/PongAth11k.c',
                     wifi_build / 'PongWifiInputs.h', wifi_linked]
     print('Wi-Fi (liuqin QCA6490): LiuqinWifiPlatform + WifiNet + WifiAwdl + LiuqinAth11k-linked.o')
+camera_sources = []
+CAM_SRC = DEVICE / 'drivers/QcomCamera'
+if MACOS and (CAM_SRC / 'include/QcomCamPipeline.h').is_file():
+    import importlib.util as _ilu
+    cam_out = board_dir / 'liuqin-camera'
+    cam_out.mkdir(parents=True, exist_ok=True)
+    cam_c_out = run([sys.executable, DEVICE / 'scripts/build-qcom-camera.py', CAM_SRC, cam_out / 'c', '--tree', ROOT], text=True)
+    cam_objs = [Path(line.split(' ', 1)[1]) for line in cam_c_out.splitlines() if line.startswith('OBJ ')]
+    cam_flags = ('-I', str(CAM_SRC / 'include'), '-I', str(CAM_SRC / 'kernel'), '-I', str(KITS), '-DXNU_TARGET_OS_OSX=1', '-mgeneral-regs-only', '-Oz')
+    compile_cpp(CAM_SRC / 'kernel/QcomCameraDarwin.cpp', cam_out / 'QcomCameraDarwin.o', cam_flags)
+    compile_cpp(KITS / 'LiuqinCameraProbe.cpp', cam_out / 'LiuqinCameraProbe.o', cam_flags)
+    cam_objs += [cam_out / 'QcomCameraDarwin.o', cam_out / 'LiuqinCameraProbe.o']
+    _uvc_spec = _ilu.spec_from_file_location('build_sheng_uvc', DEVICE / 'scripts/build-sheng-uvc.py')
+    _uvc_mod = _ilu.module_from_spec(_uvc_spec)
+    _uvc_spec.loader.exec_module(_uvc_mod)
+    cam_objs += _uvc_mod.build_virtual_uvc(
+        DEVICE, ROOT, CAM_SRC, abi['kernelcache_sha256'],
+        lambda s, d, extra: compile_cpp(s, d, tuple(extra) + ('-DXNU_TARGET_OS_OSX=1', '-mgeneral-regs-only')),
+        TRIPLE, sdk, llvm, slide, object_symbols, object_vtable, discriminator, require,
+    )
+    input_objects += cam_objs
+    camera_sources = [KITS / 'LiuqinCameraProbe.cpp', KITS / 'ShengVirtualUvc.cpp', KITS / 'ShengUvcProto.h',
+                      DEVICE / 'scripts/usb-uvc-26C5035r.json', CAM_SRC / 'kernel/QcomCameraDarwin.cpp',
+                      CAM_SRC / 'src/QcomCamHw.c', CAM_SRC / 'src/QcomCamIsp.c']
+    print(f'Camera (liuqin SM8475): Front IMX596 + Rear S5KJN1 + Virtual UVC 1.1 ({len(cam_objs)} objects)')
+# The side-mounted FPC1264 fingerprint sensor (liuqin): power rail, reset/IRQ and QTEE fpcliu TA channel.
+FINGERPRINT_OUT = board_dir / 'fingerprint'
+FINGERPRINT_OUT.mkdir(parents=True, exist_ok=True)
+compile_cpp(KITS / 'FingerprintProbe.cpp', FINGERPRINT_OUT / 'FingerprintProbe.o', ('-Oz',))
+input_objects.append(FINGERPRINT_OUT / 'FingerprintProbe.o')
+fingerprint_sources = [KITS / 'FingerprintProbe.cpp', KITS / 'ShengFingerprint.h', KITS / 'QcomTeeWire.h',
+                       KITS / 'QcomTeeMsg.h', KITS / 'QcomScm.h', KITS / 'ShengScm.h', KITS / 'ShengRpmb.h',
+                       KITS / 'ShengDevauth.h', KITS / 'TouchBoard.h', KITS / 'QcomRpmh.h', KITS / 'QcomRpmh.c',
+                       KITS / 'AppsSmmuLock.h']
+print('Fingerprint (liuqin SM8475): FPC1264 + QTEE fpcliu TA (1 object)')
 # macOS: the video processor. The iris driver (UniXNU/QcomIris, pinned and patched for this chip's VPU 2.0 by liuqin_video_sources.py), its
 # platform in drivers/LiuqinVideo, and VideoToolbox's paravirtualized codecs over it, whose classes are registered late. ArmSmmu4K comes from
 # the GPU's archive.
@@ -1233,6 +1382,8 @@ sources = [
     KITS / 'BoardClock.h',
     KITS / 'BootScreen.c', BOOT_SCREEN / 'BootScreen.h', BOOT_SCREEN / 'BootScreenArt.h',
     KITS / 'AdspProbe.cpp',
+    KITS / 'SlpiProbe.cpp',
+    KITS / 'SlpiStd.h',
     KITS / 'AdspFirmware.c',
     KITS / 'CrashReportLog.c',
     KITS / 'CrashReportText.h',
@@ -1240,6 +1391,7 @@ sources = [
     KITS / 'LoginLog.c',
     KITS / 'LoginFirst.c',
     KITS / 'BatteryProbe.cpp',
+    *(KITS / name for name in sorted(set(sum(battery_sources.values(), ())))),
     KITS / 'ShengBattery.cpp',
     *[KITS / name for name in ('ShengDp.cpp', 'ShengDp.h', 'ShengDpCore.h', 'ShengQmpDpTables.h', 'LiuqinQmpDpTables.h',
                                'LiuqinExtVblank.cpp', 'LiuqinExtVblank.h', 'LiuqinPanelRate.cpp', 'LiuqinPanelRate.h', 'ShengExternalDisplay.cpp', 'ExternalFrames.h') if MACOS],
@@ -1283,6 +1435,8 @@ sources = [
     csot_fw,
     tm_fw,
     *wifi_sources,
+    *camera_sources,
+    *fingerprint_sources,
     *video_sources,
 ]
 
@@ -1300,6 +1454,7 @@ def source_name(path):
     kernelcache_sha256=abi['kernelcache_sha256'],
     compiled_object_sha256=sha(obj),
     archive_sha256=sha(archive),
+    battery_revisions=battery_revisions,
     bindings={n: hex(v) for n, v in bindings.items()},
     virtual_entries=len(slots),
     owned_entries=owned,

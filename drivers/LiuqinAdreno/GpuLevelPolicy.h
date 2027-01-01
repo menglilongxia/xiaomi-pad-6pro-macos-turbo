@@ -23,6 +23,24 @@ enum {
     LQ_GPU_INPUT_IDLE_MS = 80, /* input keeps the clock up only while the GPU has had work within this */
 };
 
+/* One short boost per gesture. Continuing reports move the quiet deadline only. */
+struct lq_touch_start {
+    uint32_t reports;
+    uint64_t quiet_until, boost_until;
+};
+static inline bool lq_touch_boost(struct lq_touch_start *s, uint32_t reports, uint64_t now,
+                                  uint64_t duration, uint64_t quiet, bool enabled)
+{
+    if (!enabled) {
+        s->quiet_until = s->boost_until = 0;
+    } else if (s->reports != reports) {
+        if (now >= s->quiet_until) s->boost_until = now + duration;
+        s->quiet_until = now + quiet;
+    }
+    s->reports = reports;
+    return enabled && now < s->boost_until;
+}
+
 struct lq_gpu_load {
     uint64_t busy[LQ_GPU_SPAN], ns[LQ_GPU_SPAN], work[LQ_GPU_SPAN]; /* work: busy time x the MHz it ran at */
     uint64_t need[LQ_GPU_KEEP];
