@@ -158,14 +158,17 @@ int main(void) {
     heat_limit_next_mode(&s, 2, 2, 90999); check(s.pm == 950, "high waits 2 cool ticks");
     heat_limit_next_mode(&s, 2, 2, 90999); check(s.pm == HEAT_FULL, "high recovers faster once cool");
     s = (struct heat_limit){HEAT_FULL, 0};
-    heat_limit_next_mode(&s, 2, 3, 95999); check(s.pm == HEAT_FULL, "bench holds below 96 C");
-    heat_limit_next_mode(&s, 2, 3, 96000); check(s.pm == 950, "bench steps down at 96 C");
+    heat_limit_next_mode(&s, 2, 3, 98999); check(s.pm == HEAT_FULL, "bench holds below 99 C");
+    heat_limit_next_mode(&s, 2, 3, 99000); check(s.pm == 950, "bench steps down at 99 C");
     heat_limit_next_mode(&s, 2, 3, 105000); check(s.pm == HEAT_LEAST, "bench 105 C clamps to HEAT_LEAST");
     heat_limit_next_mode(&s, 2, 3, 108000); check(s.pm == 0, "bench 108 C triggers hard critical cutoff");
-    heat_limit_next_mode(&s, 2, 3, 92999); heat_limit_next_mode(&s, 2, 3, 92999);
+    heat_limit_next_mode(&s, 2, 3, 95999); heat_limit_next_mode(&s, 2, 3, 95999);
     check(s.pm == HEAT_LEAST, "bench recovers to least after critical cools");
-    heat_limit_next_mode(&s, 2, 3, 92999); heat_limit_next_mode(&s, 2, 3, 92999);
+    heat_limit_next_mode(&s, 2, 3, 95999); heat_limit_next_mode(&s, 2, 3, 95999);
     check(s.pm == HEAT_LEAST + HEAT_BENCH_UP_STEP, "bench climbs by 150 per mille");
+    s = (struct heat_limit){HEAT_FULL, 0};
+    heat_limit_next_mode(&s, 3, 3, 98999); check(s.pm == HEAT_FULL, "bench gpu holds below 99 C");
+    heat_limit_next_mode(&s, 3, 3, 99000); check(s.pm == 950, "bench gpu steps down at 99 C");
     printf("PASS heat limit: %u checks\n", checks);
     return 0;
 }

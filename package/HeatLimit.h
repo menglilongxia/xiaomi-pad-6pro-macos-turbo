@@ -16,8 +16,8 @@ enum {
     HEAT_GPU_MC = 85000,     /* in start 19 it was 80: the processor beside it kept the GPU at its lowest limit */
     HEAT_CPU_HIGH_MC = 94000,  /* Performance mode (kern.unixnu_power_mode=2) CPU thermal ceiling */
     HEAT_GPU_HIGH_MC = 90000,  /* Performance mode GPU thermal ceiling */
-    HEAT_CPU_BENCH_MC = 96000, /* Smart Bench mode (kern.unixnu_power_mode=3) CPU ceiling */
-    HEAT_GPU_BENCH_MC = 94000, /* Smart Bench mode GPU ceiling */
+    HEAT_CPU_BENCH_MC = 99000, /* Smart Bench mode (kern.unixnu_power_mode=3) CPU ceiling */
+    HEAT_GPU_BENCH_MC = 99000, /* Smart Bench mode GPU ceiling */
     HEAT_FAR_MC = 5000,      /* so much above it the limit falls three steps at a time */
     HEAT_REST_MC = 3000,     /* so much below it the limit may rise again */
     HEAT_ALARM_MC = 105000,  /* balanced/low: lowest frequency at once; turbo: clamp to HEAT_LEAST */

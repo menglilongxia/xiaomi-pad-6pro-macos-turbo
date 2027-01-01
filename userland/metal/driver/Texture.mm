@@ -199,8 +199,12 @@ TextureShape shapeOf(MTLTextureDescriptor *descriptor) {
     const bool is1D = _shape.type == MTLTextureType1D || _shape.type == MTLTextureType1DArray;
     VkImageUsageFlags usage = self.imageUsage;
     // The memory of a copy is out of the CPU's reach, which has the rows themselves.
+    // Restrict HOST_TRANSFER_BIT to small textures (< 256x256): Turnip disables UBWC (and forces linear tiling
+    // on swapped formats such as BGRA8) whenever HOST_TRANSFER_BIT is set, whereas larger sampled textures
+    // upload via GPU staging copy into tiled UBWC-compressed memory.
     _hostTransfer = !layout && !_copied && self.storageMode != MTLStorageModePrivate && self.storageMode != MTLStorageModeMemoryless &&
                     !may(_shape.usage, MTLTextureUsageRenderTarget) && _shape.samples == 1 &&
+                    _shape.width * _shape.height < 65536 &&
                     (_features & VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT);
     if (_hostTransfer) usage |= VK_IMAGE_USAGE_HOST_TRANSFER_BIT;
     const VkImageCreateInfo info = {

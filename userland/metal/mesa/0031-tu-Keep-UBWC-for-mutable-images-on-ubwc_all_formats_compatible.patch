@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: menglilongxia <menglilongxia@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 01:05:00 +0800
+Subject: [PATCH] tu: Keep UBWC for mutable images on ubwc_all_formats_compatible
+
+On Adreno 7xx GPUs with ubwc_all_formats_compatible (such as A730),
+MUTABLEEN allows cross-format UBWC views across uncompressed single-plane
+color formats. When Metal clients (such as ANGLE/WebGL2) create textures
+and render targets with MTLTextureUsagePixelFormatView without an explicit
+VkImageFormatListCreateInfo, keep UBWC enabled unless the format class
+could reasonably reinterpret as a UBWC-incompatible format (compressed,
+E5B9G9R9 via R32*, R64*, or multi-plane YUV).
+---
+ src/freedreno/vulkan/tu_image.cc | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -507,8 +507,28 @@ format_list_ubwc_possible(struct tu_device *dev,
+    /* If there is no format list, we may have to assume that a
+     * UBWC-incompatible format may be used.
+     * TODO: limit based on compatiblity class
+     */
+-   if (!fmt_list || !fmt_list->viewFormatCount)
++   if (!fmt_list || !fmt_list->viewFormatCount) {
++      /* On A7xx GPUs with ubwc_all_formats_compatible, MUTABLEEN allows
++       * cross-format UBWC views across uncompressed single-plane color
++       * formats (such as Metal's MTLTextureUsagePixelFormatView used by
++       * ANGLE/WebGL2). Keep UBWC unless the image could reasonably be
++       * reinterpreted as a UBWC-incompatible format (compressed, E5B9G9R9
++       * via R32*, R64*, or multi-plane YUV).
++       */
++      if (dev->physical_device->info->props.ubwc_all_formats_compatible &&
++          !(create_info->flags & VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT) &&
++          !vk_format_is_compressed(create_info->format) &&
++          vk_format_get_plane_count(create_info->format) == 1 &&
++          create_info->format != VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 &&
++          create_info->format != VK_FORMAT_R32_UINT &&
++          create_info->format != VK_FORMAT_R32_SINT &&
++          create_info->format != VK_FORMAT_R32_SFLOAT &&
++          create_info->format != VK_FORMAT_R64_UINT &&
++          create_info->format != VK_FORMAT_R64_SINT &&
++          create_info->format != VK_FORMAT_S8_UINT)
++         return true;
+       return false;
++   }
+ 
+    for (uint32_t i = 0; i < fmt_list->viewFormatCount; i++) {
