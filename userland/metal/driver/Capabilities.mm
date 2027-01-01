@@ -8,10 +8,14 @@
 
 namespace {
 
-// Core Image needs Apple2, QuartzCore batches draws with Apple3, and ANGLE and WebGPU need Mac2, which contains Mac1 and the common ones.
+// Core Image needs Apple2, QuartzCore batches draws with Apple3 (kept <= Apple3 so WindowServer stays on
+// fast render-pass blurs rather than slow compute tile fills), ANGLE/WebGPU need Mac2, Mac Catalyst apps need
+// MacCatalyst1/2, and Metal3 aligns with Metal4 so WebKit/compute workloads enable Metal 3 paths (TurnipMetal 3e150ba).
 constexpr MTLGPUFamily families[] = {
-    MTLGPUFamilyApple1, MTLGPUFamilyApple2, MTLGPUFamilyApple3, MTLGPUFamily(2001) /* Mac1 */, MTLGPUFamilyMac2,
-    MTLGPUFamilyCommon1, MTLGPUFamilyCommon2, MTLGPUFamilyCommon3, MTLGPUFamilyMetal4,
+    MTLGPUFamilyApple1, MTLGPUFamilyApple2, MTLGPUFamilyApple3,
+    MTLGPUFamily(2001) /* Mac1 */, MTLGPUFamilyMac2,
+    MTLGPUFamily(4001) /* MacCatalyst1 */, MTLGPUFamily(4002) /* MacCatalyst2 */,
+    MTLGPUFamilyCommon1, MTLGPUFamilyCommon2, MTLGPUFamilyCommon3, MTLGPUFamilyMetal3, MTLGPUFamilyMetal4,
 };
 
 // The Mac family's limits, which the base class has under this number, with the GPU's own in place of a discrete GPU's.

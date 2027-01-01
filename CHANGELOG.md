@@ -1,6 +1,19 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # 更新记录（Changelog）
 
+## 0.7.1（内核热路径与 TurnipMetal 性能强化版，2027-01-02）
+
+- **XNU Release 对等热路径（`package/BootWatchdogPolicy.c`）**：将 `validation_disables` 从 `0x11040` 提升至 `0x35dec`，通过 XNU 原生 `KF_*_OVRD` 静态键关闭开发版内核的 `mach_assert`/`lck_rw_debug`、`pmap` PV 列表校验、`procref` 系统调用追踪、`comprsv`/`matv`/`traptrace`/`iotrace`/`sched_debug_pmc` 等热路径校验开销，同时完整保留串口日志（`0x2`）、栈快照（`0x10`）与 IO 超时围栏（`0x8000`）。
+- **修复 Edge 调度器 Default 溢出死代码（`patches/xnu-12377/liuqin-default-spill.patch`）**：将 `sheng_edge_df_may_use_e()` 中永远为假的 `role == 0u` 修正为 `role < 2u`（因 `base_pri >= BASEPRI_DEFAULT` 恒返回 `1u`），在保护 UI 关键线程与 GPU 渲染线程留在 P 核的前提下真正打通 Default 优先级线程的 P → E 溢出与小核窃取。
+- **激活 SM8475 3 MiB CPUSS 系统缓存（`package/GpuLlcc.h`、`package/BootDiagExport.c`）**：按主线 Linux `sm8450_data`（`SCID 1`, `3072 KiB`, `retain_on_pc=true`, `activate_on_init=true`）检查并激活 CPU 系统缓存切片（保留 XBL 既有 SCT 配置），并在 `[gpu llcc]` 遥测新增 `cpuss=<stage>:<before>><after>` 状态输出。
+- **Smart Bench 单核 X2 电压裕量调优（`package/CpuFreqProbe.cpp`）**：Mode 3 下维持 X2 超大核 8% 即刻顶频，并将 A710/A510 顶频阈值调至 35%/45%，避免单核测试时轻微后台/触摸拉满三路供电墙压低 X2 频率（`2,995` vs `3,187 MHz`），同时保持多核满载 16 ms 内全核拉满。
+- **TurnipMetal 高 Draw Call 去重缓存与 1.3.0 编译器补丁（`userland/metal/`）**：
+  - 在 `Draws.h` / `Draws.mm` 新增全量动态渲染状态、视口/裁剪框与顶点/索引缓冲绑定去重缓存（含对象保活防 ABA 与 ICB 执行后失效保护），大幅削减 WebGL2/ANGLE 重复 `vkCmdSet*` / `vkCmdBindVertexBuffers2` / `vkCmdBindIndexBuffer` 开销。
+  - 在 `Capabilities.mm` 补全 `MTLGPUFamilyMetal3` 与 `MacCatalyst1/2`（保持 `WindowServer <= Apple3`）。
+  - 合入 `yzddmr6/TurnipMetal 1.3.0` 补丁 `0037`–`0039`（空着色器跳过拷贝、`nir_search` 低位零缓存、`nir_range_analysis` 已知 phi 剪枝）。
+
+---
+
 ## 0.7.0（社区全功能整合与开源版，2027-01-02）
 
 ### 社区硬件适配整合

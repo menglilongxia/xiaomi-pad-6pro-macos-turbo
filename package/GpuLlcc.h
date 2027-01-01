@@ -46,8 +46,10 @@ enum {
     SHENG_LLCC_VERSION_V41      = 0x04010000u, /* LLCC_VERSION_4_1_0_0 (separate ATTR2 + ALGO_CFG + ACT_COMPLETE) */
     SHENG_LLCC_VERSION_MAX_EXCL = 0x06000000u, /* LLCC_VERSION_6_0_0_0 uses v6 offsets */
 
+    SHENG_LLCC_SLICE_CPUSS      = 1u,          /* sm8450_data: LLCC_CPUSS (3 MiB CPU system cache) */
     SHENG_LLCC_SLICE_GPU        = 12u,         /* sm8450_data: LLCC_GPU */
     SHENG_LLCC_SLICE_GPUHTW     = 11u,         /* sm8450_data: LLCC_GPUHTW */
+    SHENG_LLCC_CPUSS_CAP_KIB    = 3072u,
     SHENG_LLCC_GPU_CAP_KIB      = 2048u,
     SHENG_LLCC_HTW_CAP_KIB      = 512u,
     SHENG_LLCC_BONUS_WAYS       = 0x0000ffffu,
@@ -176,27 +178,32 @@ static inline uint32_t sheng_gpu_llcc_gbif_route1(unsigned slice_id)
     return (slice_id & 0x1fu) * 0x02108421u;
 }
 
-static inline uint32_t sheng_gpu_llcc_bitmap_want(uint32_t reg_off, uint32_t original, unsigned slice_id, bool is_htw)
+static inline uint32_t sheng_llcc_bitmap_want_cfg(uint32_t reg_off, uint32_t original, unsigned slice_id, bool write_scid_en)
 {
     const uint32_t bit = 1u << (slice_id & 31u);
     if (reg_off == SHENG_LLCC_REG_PCB_ACT)
         return original | bit;
-    if (!is_htw && reg_off == SHENG_LLCC_REG_WRSC_EN)
+    if (write_scid_en && reg_off == SHENG_LLCC_REG_WRSC_EN)
         return original | bit;
     return original & ~bit;
 }
 
-static inline void sheng_gpu_llcc_activate_slice(
+static inline uint32_t sheng_gpu_llcc_bitmap_want(uint32_t reg_off, uint32_t original, unsigned slice_id, bool is_htw)
+{
+    return sheng_llcc_bitmap_want_cfg(reg_off, original, slice_id, !is_htw);
+}
+
+static inline void sheng_llcc_activate_slice_cfg(
     const ShengGpuLlccIo *io,
     ShengGpuLlccSliceState *s,
     unsigned slice_id,
-    bool is_htw)
+    unsigned cap_kib,
+    bool fixed_size,
+    bool write_scid_en)
 {
     if (!io || !s || !io->llcc_read32 || !io->llcc_write32 || !io->barrier || !io->delay_us)
         return;
-    const unsigned cap_kib = is_htw ? SHENG_LLCC_HTW_CAP_KIB : SHENG_LLCC_GPU_CAP_KIB;
-    /* sm8450_data sets fixed_size = true for both LLCC_GPU (12) and LLCC_GPUHTW (11). */
-    const uint32_t attr1 = sheng_gpu_llcc_attr1(cap_kib, true);
+    const uint32_t attr1 = sheng_gpu_llcc_attr1(cap_kib, fixed_size);
     s->stage = 1u;
     s->bank = 0u;
     s->offset = SHENG_LLCC_COMMON_OFF;
@@ -293,7 +300,7 @@ static inline void sheng_gpu_llcc_activate_slice(
                     return;
                 }
                 original[j] = s->observed;
-                wanted[j] = sheng_gpu_llcc_bitmap_want(reg, s->observed, slice_id, is_htw);
+                wanted[j] = sheng_llcc_bitmap_want_cfg(reg, s->observed, slice_id, write_scid_en);
             }
         }
         active = active && ((st & 3u) == 1u);
@@ -421,6 +428,25 @@ static inline void sheng_gpu_llcc_activate_slice(
     s->stage = 3u;
 }
 
+static inline void sheng_gpu_llcc_activate_slice(
+    const ShengGpuLlccIo *io,
+    ShengGpuLlccSliceState *s,
+    unsigned slice_id,
+    bool is_htw)
+{
+    const unsigned cap_kib = is_htw ? SHENG_LLCC_HTW_CAP_KIB : SHENG_LLCC_GPU_CAP_KIB;
+    /* sm8450_data sets fixed_size = true for both LLCC_GPU (12) and LLCC_GPUHTW (11). */
+    sheng_llcc_activate_slice_cfg(io, s, slice_id, cap_kib, true, !is_htw);
+}
+
+static inline uint32_t sheng_llcc_pack_cpuss_tel(const ShengGpuLlccSliceState *cpuss_s)
+{
+    if (!cpuss_s) return 0u;
+    return (((uint32_t)cpuss_s->stage & 0xfu) << 8) |
+           ((cpuss_s->before & 0xfu) << 4) |
+           (cpuss_s->after & 0xfu);
+}
+
 static inline bool sheng_gpu_llcc_program_gbif(
     const ShengGpuLlccIo *io,
     ShengGpuLlccSliceState *gpu_state)
@@ -495,7 +521,8 @@ static inline void sheng_gpu_llcc_publish_telemetry(
         tel[SHENG_LLCC_TEL_FAIL_OFF]  = 0u;
         tel[SHENG_LLCC_TEL_FAIL_OBS]  = 0u;
     }
-    tel[SHENG_LLCC_TEL_RESERVED] = 0u;
+    if (!enabled)
+        tel[SHENG_LLCC_TEL_RESERVED] = 0u;
 }
 
 static inline void sheng_gpu_llcc_configure(
@@ -518,12 +545,17 @@ static inline void sheng_gpu_llcc_configure(
     const ShengGpuLlccSliceState zero = {0u, 0u, 0u, 0u, 0u, 0u, 0u, {0u, 0u}, 0u, 0u, 0u};
     *gpu_s = zero;
     *htw_s = zero;
+    ShengGpuLlccSliceState cpuss_s = zero;
     sheng_gpu_llcc_activate_slice(io, gpu_s, SHENG_LLCC_SLICE_GPU, false);
     if (gpu_s->stage == 3u && sheng_gpu_llcc_program_gbif(io, gpu_s)) {
         if (reprograms) ++(*reprograms);
         sheng_gpu_llcc_activate_slice(io, htw_s, SHENG_LLCC_SLICE_GPUHTW, true);
     }
+    /* Ensure SM8475 CPUSS 3 MiB system cache slice (SCID 1, sm8450_data activate_on_init=true) is active;
+     * preserves XBL's SCT entry if pre-programmed and never interferes with GPU slices. */
+    sheng_llcc_activate_slice_cfg(io, &cpuss_s, SHENG_LLCC_SLICE_CPUSS, SHENG_LLCC_CPUSS_CAP_KIB, false, false);
     sheng_gpu_llcc_publish_telemetry(tel, true, gpu_s, htw_s, reprograms ? *reprograms : 0u);
+    if (tel) tel[SHENG_LLCC_TEL_RESERVED] = sheng_llcc_pack_cpuss_tel(&cpuss_s);
 }
 
 /* Fast restart helper after GPU RBBM_SW_RESET_CMD: LLCC slices remain active in SoC SRAM,

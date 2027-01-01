@@ -94,7 +94,10 @@ char PE_builtin_boot_args[]="owner-staged-apps=1 owner-dataprotect=1 uefi-watchd
 #if !(defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX)
     "disable-jobs=com.apple.cameracaptured,com.apple.ReportMemoryException "
 #endif
-    "sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 validation_disables=0x11040"
+    // Release-parity validation_disables (0x35dec): disables dev-only pmapv, matv, comprsv, interrupt-masked, traptrace,
+    // iotrace, sched-hygiene-pmc, mach_assert/lck_rw_debug, madvise_free_debug, prod-trc, preemption-disabled, and procref
+    // tracking overhead while preserving serial logs (0x2), stackshots (0x10), and IO timeout fences (0x8000).
+    "sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 validation_disables=0x35dec"
 #if XNU_TARGET_OS_OSX
     " boot-screen=1 timebase-hz=24000000 timebase-user=1 cs-lazy=1 keyboard-lone=1 armcpu-edge=1 boot-payload-release=1 thermal=1 thermal-ms=100 thermal-level=1 cpufreq-boost=1 board-clock=7 gpu-pool=0 acm_fastsim=1 exec-env=iconservicesagent:CI_ENABLE_MPS=0 vmm-hide=*,!WindowServer,!watchdogd,!amfid,!PerfPowerServices"
     " gpu-owned-coherent=1 gpu-bundle-system=1 offline-legacy-cpu-present=1 platform-sleep=1 gop-timed-present=1 kernel_stack_pages=2 awdl=1 edge-pe-spill=1 gpu-llcc=1"

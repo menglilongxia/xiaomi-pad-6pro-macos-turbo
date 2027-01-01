@@ -65,6 +65,8 @@ private:
     void applyScissors();
     void endQuery();
     void bindVertexBuffers();
+    void bindIndices(const adreno::Memory &indices, VkIndexType type);
+    void invalidateBindings();
     void writeArguments(BoundArguments &bound, const StageInterface &function, shader::Stage stage, const shader::TessellationFactors *_Nullable factors);
     bool prepare(const Topology &topology);
     void notePictures(const shader::Arguments &arguments);
@@ -81,7 +83,35 @@ private:
     VkPrimitiveTopology _topology = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
     BoundArguments _vertex{vertex}, _fragment{fragment};
     uint32_t _viewports = 0, _scissorsSet = 0;
-    VkRect2D _scissors[16] = {}, _scissor = {};        // and all of them together
+    VkViewport _cachedViewports[16] = {};
+    VkRect2D _scissors[16] = {}, _emittedScissors[16] = {}, _scissor = {};        // and all of them together
+    uint32_t _emittedScissorCount = 0;
+    AdrenoDepthStencil *__unsafe_unretained _Nullable _depthStencil = nil;
+    bool _depthStencilSet = false;
+    MTLCullMode _cullMode = MTLCullModeNone;
+    bool _cullModeSet = false;
+    MTLWinding _frontFacing = MTLWindingClockwise;
+    bool _frontFacingSet = false;
+    MTLTriangleFillMode _fillMode = MTLTriangleFillModeFill;
+    bool _fillModeSet = false;
+    MTLDepthClipMode _depthClipMode = MTLDepthClipModeClip;
+    bool _depthClipModeSet = false;
+    float _depthBias = 0, _depthSlope = 0, _depthClamp = 0;
+    bool _depthBiasSet = false;
+    float _depthBoundsMin = 0, _depthBoundsMax = 1;
+    bool _depthBoundsSet = false;
+    float _blendColor[4] = {};
+    bool _blendColorSet = false;
+    uint32_t _stencilFront = 0, _stencilBack = 0;
+    bool _stencilRefSet = false;
+    float _lineWidth = 0;
+    bool _lineWidthSet = false;
+    uint32_t _vbFirst = 0, _vbCount = 0;
+    adreno::Memory _vbBound[31] = {};
+    VkDeviceSize _vbStrides[31] = {};
+    bool _idxValid = false;
+    adreno::Memory _idxBound = {};
+    VkIndexType _idxType = VK_INDEX_TYPE_UINT16;
     shader::TessellationFactors _factors = {.scale = 1};
     AdrenoMemory *__unsafe_unretained _Nullable _factorMemory = nil;
 

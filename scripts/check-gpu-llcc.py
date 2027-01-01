@@ -140,6 +140,7 @@ static void init_hw(MockHw *hw, uint32_t version, bool preprogrammed) {
     hw->banks = 4u;
     hw->v41 = version >= SHENG_LLCC_VERSION_V41;
     for (unsigned i = 0; i < 4; ++i) {
+        *slot_ptr(hw->bank[i], SHENG_LLCC_SLICE_CPUSS * SHENG_LLCC_ACT_STRIDE + 4u, true) = 2u;
         *slot_ptr(hw->bank[i], SHENG_LLCC_SLICE_GPU * SHENG_LLCC_ACT_STRIDE + 4u, true) = 2u;
         *slot_ptr(hw->bank[i], SHENG_LLCC_SLICE_GPUHTW * SHENG_LLCC_ACT_STRIDE + 4u, true) = 2u;
         if (hw->v41) {
@@ -165,6 +166,7 @@ int main(void) {
     check(sheng_gpu_llcc_gbif_route1(12u) == 0x18c6318cu, "route1 for SCID 12");
     check(sheng_gpu_llcc_attr1(2048u, true) == 0x20000018u, "attr1 2048 KiB fixed_size priority=1");
     check(sheng_gpu_llcc_attr1(512u, true) == 0x08000018u, "attr1 512 KiB fixed_size priority=1");
+    check(sheng_gpu_llcc_attr1(3072u, false) == 0x30000010u, "attr1 3072 KiB flexible priority=1 (CPUSS)");
 
     /* 2. LLCC v3.1 (SM8450/SM8475 < 4.1) empty banks full program + activate + GBIF + restart */
     MockHw hw;
@@ -182,11 +184,13 @@ int main(void) {
     mock_llcc_rd(&hw, sheng_llcc_bank_bases[3] + SHENG_LLCC_CFG_OFF + SHENG_LLCC_REG_PCB_ACT, &v);
     check((v & ((1u << 12) | (1u << 11))) == ((1u << 12) | (1u << 11)), "v3.1 PCB_ACT retain_on_pc set for GPU+HTW");
     mock_llcc_rd(&hw, sheng_llcc_bank_bases[3] + SHENG_LLCC_CFG_OFF + SHENG_LLCC_REG_WRSC_EN, &v);
-    check((v & (1u << 12)) != 0u && (v & (1u << 11)) == 0u, "v3.1 WRSC_EN set for GPU only");
+    check((v & (1u << 12)) != 0u && (v & (1u << 11)) == 0u && (v & (1u << 1)) == 0u, "v3.1 WRSC_EN set for GPU only");
+    check(tel[SHENG_LLCC_TEL_RESERVED] == 0x321u, "v3.1 CPUSS SCID 1 activated 2>1 (stage 3)");
     /* Simulate GPU reset clearing GBIF */
     hw.gpu_cntl0 = 0; hw.gpu_cntl1 = 0;
     check(sheng_gpu_llcc_reprogram_on_restart(&io, true, &gpu_s, &htw_s, &reprograms, tel), "restart reprograms GBIF");
     check(hw.gpu_cntl0 == 0x3100u && hw.gpu_cntl1 == 0x18c6318cu && reprograms == 2u, "GBIF restored after reset");
+    check(tel[SHENG_LLCC_TEL_RESERVED] == 0x321u, "restart preserves CPUSS telemetry");
 
     /* 2b. LLCC v3.1 with hardware PCB_ACT=0xffffffff (real SM8475 liuqin silicon default) */
     init_hw(&hw, 0x03010000u, false);

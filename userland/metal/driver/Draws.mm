@@ -4,6 +4,7 @@
 #import "States.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -58,6 +59,10 @@ void Draws::setPipeline(AdrenoRenderPipeline *pipeline) {
 }
 
 void Draws::setDepthStencil(AdrenoDepthStencil *state) {
+    if (_depthStencilSet && state == _depthStencil) return;
+    if (state) upkeep.retain(state);
+    _depthStencil = state;
+    _depthStencilSet = true;
     if (state) return [state setIn:_commands];
     vkCmdSetDepthTestEnable(_commands, false);
     vkCmdSetDepthWriteEnable(_commands, false);
@@ -70,6 +75,8 @@ void Draws::setViewports(const MTLViewport *viewports, NSUInteger count) {
         const MTLViewport &one = viewports[i];         // Metal's clip space points up, Vulkan's down
         flipped[i] = {float(one.originX), float(one.originY + one.height), float(one.width), float(-one.height), float(one.znear), float(one.zfar)};
     }
+    if (count == _viewports && std::memcmp(flipped, _cachedViewports, count * sizeof(VkViewport)) == 0) return;
+    std::memcpy(_cachedViewports, flipped, count * sizeof(VkViewport));
     vkCmdSetViewportWithCount(_commands, uint32_t(count), flipped);
     if (count != _viewports) {
         _viewports = uint32_t(count);
@@ -95,40 +102,79 @@ void Draws::applyScissors() {
         if (i >= _scissorsSet) _scissors[i] = {{0, 0}, {_pass.width(), _pass.height()}};
         _scissor = join(_scissor, _scissors[i]);
     }
+    if (_viewports == _emittedScissorCount && std::memcmp(_scissors, _emittedScissors, _viewports * sizeof(VkRect2D)) == 0) return;
+    std::memcpy(_emittedScissors, _scissors, _viewports * sizeof(VkRect2D));
+    _emittedScissorCount = _viewports;
     vkCmdSetScissorWithCount(_commands, _viewports, _scissors);
 }
 
 void Draws::setCullMode(MTLCullMode mode) {
+    if (_cullModeSet && mode == _cullMode) return;
+    _cullMode = mode;
+    _cullModeSet = true;
     static constexpr VkCullModeFlags modes[] = {VK_CULL_MODE_NONE, VK_CULL_MODE_FRONT_BIT, VK_CULL_MODE_BACK_BIT};
     vkCmdSetCullMode(_commands, modes[mode]);
 }
 void Draws::setFrontFacing(MTLWinding winding) {
+    if (_frontFacingSet && winding == _frontFacing) return;
+    _frontFacing = winding;
+    _frontFacingSet = true;
     vkCmdSetFrontFace(_commands, winding == MTLWindingClockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
 }
 void Draws::setFillMode(MTLTriangleFillMode mode) {
+    if (_fillModeSet && mode == _fillMode) return;
+    _fillMode = mode;
+    _fillModeSet = true;
     vkCmdSetPolygonModeEXT(_commands, mode == MTLTriangleFillModeFill ? VK_POLYGON_MODE_FILL : VK_POLYGON_MODE_LINE);
 }
 void Draws::setDepthClipMode(MTLDepthClipMode mode) {
+    if (_depthClipModeSet && mode == _depthClipMode) return;
+    _depthClipMode = mode;
+    _depthClipModeSet = true;
     vkCmdSetDepthClampEnableEXT(_commands, mode == MTLDepthClipModeClamp);
     vkCmdSetDepthClipEnableEXT(_commands, mode == MTLDepthClipModeClip);
 }
 void Draws::setDepthBias(float bias, float slope, float clamp) {
+    if (_depthBiasSet && bias == _depthBias && slope == _depthSlope && clamp == _depthClamp) return;
+    _depthBias = bias;
+    _depthSlope = slope;
+    _depthClamp = clamp;
+    _depthBiasSet = true;
     vkCmdSetDepthBiasEnable(_commands, bias != 0 || slope != 0);
     vkCmdSetDepthBias(_commands, bias, clamp, slope);
 }
 void Draws::setDepthBounds(float min, float max) {
+    if (_depthBoundsSet && min == _depthBoundsMin && max == _depthBoundsMax) return;
+    _depthBoundsMin = min;
+    _depthBoundsMax = max;
+    _depthBoundsSet = true;
     vkCmdSetDepthBoundsTestEnable(_commands, min > 0 || max < 1);
     vkCmdSetDepthBounds(_commands, min, max);
 }
 void Draws::setBlendColor(float red, float green, float blue, float alpha) {
-    const float constants[4] = {red, green, blue, alpha};
-    vkCmdSetBlendConstants(_commands, constants);
+    if (_blendColorSet && red == _blendColor[0] && green == _blendColor[1] && blue == _blendColor[2] && alpha == _blendColor[3]) return;
+    _blendColor[0] = red;
+    _blendColor[1] = green;
+    _blendColor[2] = blue;
+    _blendColor[3] = alpha;
+    _blendColorSet = true;
+    vkCmdSetBlendConstants(_commands, _blendColor);
 }
 void Draws::setStencilReferences(uint32_t front, uint32_t back) {
-    vkCmdSetStencilReference(_commands, VK_STENCIL_FACE_FRONT_BIT, front);
-    vkCmdSetStencilReference(_commands, VK_STENCIL_FACE_BACK_BIT, back);
+    if (_stencilRefSet && front == _stencilFront && back == _stencilBack) return;
+    if (!_stencilRefSet || front != _stencilFront) vkCmdSetStencilReference(_commands, VK_STENCIL_FACE_FRONT_BIT, front);
+    if (!_stencilRefSet || back != _stencilBack) vkCmdSetStencilReference(_commands, VK_STENCIL_FACE_BACK_BIT, back);
+    _stencilFront = front;
+    _stencilBack = back;
+    _stencilRefSet = true;
 }
-void Draws::setLineWidth(float width) { vkCmdSetLineWidth(_commands, std::clamp(width, 1.f, _recording.device.limits->maxLineWidth)); }
+void Draws::setLineWidth(float width) {
+    const float clamped = std::clamp(width, 1.f, _recording.device.limits->maxLineWidth);
+    if (_lineWidthSet && clamped == _lineWidth) return;
+    _lineWidth = clamped;
+    _lineWidthSet = true;
+    vkCmdSetLineWidth(_commands, clamped);
+}
 
 void Draws::setTessellationFactors(uint64_t address, AdrenoMemory *memory, NSUInteger instanceStride) {
     _factorMemory = memory;
@@ -213,7 +259,30 @@ void Draws::bindVertexBuffers() {
     });
     // The whole range at once: each call has the GPU load every buffer again.
     const uint32_t first = std::countr_zero(wanted.used), count = std::bit_width(wanted.used) - first;
+    bool same = (first == _vbFirst && count == _vbCount);
+    for (uint32_t i = first; same && i < first + count; ++i)
+        same = buffers[i].address == _vbBound[i].address && buffers[i].bytes == _vbBound[i].bytes && strides[i] == _vbStrides[i];
+    if (same) return;
+    _vbFirst = first;
+    _vbCount = count;
+    for (uint32_t i = first; i < first + count; ++i) {
+        _vbBound[i] = buffers[i];
+        _vbStrides[i] = strides[i];
+    }
     adreno::bindVertexBuffers(_commands, first, {buffers + first, count}, strides + first);
+}
+
+void Draws::bindIndices(const adreno::Memory &indices, VkIndexType type) {
+    if (_idxValid && _idxBound.address == indices.address && _idxBound.bytes == indices.bytes && _idxType == type) return;
+    _idxValid = true;
+    _idxBound = indices;
+    _idxType = type;
+    adreno::bindIndices(_commands, indices, type);
+}
+
+void Draws::invalidateBindings() {
+    _vbCount = 0;
+    _idxValid = false;
 }
 
 // The textures of half a million texels and more, once each: what slow passes have in common.
@@ -290,7 +359,7 @@ void Draws::draw(MTLPrimitiveType type, NSUInteger start, NSUInteger count, NSUI
 void Draws::drawIndexed(MTLPrimitiveType type, const adreno::Memory &indices, MTLIndexType indexType, NSUInteger count, NSUInteger instances,
                         NSInteger baseVertex, NSUInteger baseInstance) {
     if (!prepare(topologies[type])) return;
-    adreno::bindIndices(_commands, indices, vulkanType(indexType));
+    bindIndices(indices, vulkanType(indexType));
     vkCmdDrawIndexed(_commands, uint32_t(count), uint32_t(instances), 0, int32_t(baseVertex), uint32_t(baseInstance));
 }
 
@@ -302,7 +371,7 @@ void Draws::drawIndirect(MTLPrimitiveType type, uint64_t arguments) {
 void Draws::drawIndexedIndirect(MTLPrimitiveType type, const adreno::Memory &indices, MTLIndexType indexType, uint64_t arguments) {
     static_assert(sizeof(MTLDrawIndexedPrimitivesIndirectArguments) == sizeof(VkDrawIndexedIndirectCommand));
     if (!prepare(topologies[type])) return;
-    adreno::bindIndices(_commands, indices, vulkanType(indexType));
+    bindIndices(indices, vulkanType(indexType));
     adreno::drawIndexedIndirect(_commands, arguments);
 }
 
@@ -310,7 +379,7 @@ void Draws::drawIndexedIndirect(MTLPrimitiveType type, const adreno::Memory &ind
 void Draws::drawPatches(NSUInteger start, NSUInteger count, const adreno::Memory &indices, NSUInteger instances, NSUInteger baseInstance) {
     if (!prepare(patches)) return;
     if (!indices.address) return vkCmdDraw(_commands, uint32_t(count), uint32_t(instances), uint32_t(start), uint32_t(baseInstance));
-    adreno::bindIndices(_commands, indices, VK_INDEX_TYPE_UINT32);
+    bindIndices(indices, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(_commands, uint32_t(count), uint32_t(instances), uint32_t(start), 0, uint32_t(baseInstance));
 }
 
@@ -329,8 +398,10 @@ bool Draws::prepareToExecute(AdrenoIndirectCommands *commands, AdrenoRenderPipel
 bool Draws::execute(AdrenoIndirectCommands *commands, NSRange range) {
     AdrenoRenderPipeline *own = _pipeline;
     const bool executed = [commands forEachPartOf:range draw:[&](AdrenoRenderPipeline *pipeline, NSRange part) {
-        if (prepareToExecute(commands, pipeline))
+        if (prepareToExecute(commands, pipeline)) {
             adreno::draw(_commands, commands->_buffer->_address, commands->_layout.stride, uint32_t(part.location), uint32_t(part.length));
+            invalidateBindings();
+        }
     }];
     setPipeline(own);
     return executed;
@@ -350,6 +421,7 @@ bool Draws::execute(AdrenoIndirectCommands *commands, uint64_t range) {
     const Slice scratch = upkeep.allocate(adreno::rangeScratchBytes);
     memset(scratch.contents, 0, adreno::rangeScratchBytes);
     adreno::draw(_commands, commands->_buffer->_address, layout.stride, range, {scratch.contents, scratch.address});
+    invalidateBindings();
     setPipeline(own);
     return true;
 }

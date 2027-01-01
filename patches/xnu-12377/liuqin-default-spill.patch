@@ -36,7 +36,7 @@ index e3585b6..ae6eede 100644
 +	       p_pset->pset_type == PSET_AMP_P &&
 +	       thread->sched_pri < BASEPRI_RTQUEUES &&
 +	       thread->th_sched_bucket == TH_BUCKET_SHARE_DF &&
-+	       sheng_sched_thread_prime_role_ext(thread) == 0u;
++	       sheng_sched_thread_prime_role_ext(thread) < 2u;
 +}
 +
 +/* One thread fewer than sheng_edge_df_spill_pset() asks for, so that a thread does not go back and forth. */

@@ -432,12 +432,13 @@ void governorThread(void *, wait_result_t) {
             unsigned want = l.count - 1;
             bool benchPeak = false;
             if (benchMode) {
-                // Smart Bench: snap immediately to peak clock on real per-domain CPU load or touch,
-                // never on UI framing alone (which would pin idle A510/A710 clusters during single-core
-                // tests and trigger hardware LMh throttling on X2). Hold 20 windows (~320 ms) across
-                // subtest gaps, then let idle domains drop cleanly to low voltage/clock.
-                const uint64_t benchThresh = (d == 2u) ? 80u : 150u;
-                if (busy[d] >= benchThresh || boost) {
+                // Smart Bench: snap immediately to peak clock on real per-domain CPU load. Keep d2 (X2 Prime)
+                // ultra-responsive (8% threshold + touch boost), while requiring real cluster load on d1 (35%)
+                // and d0 (45%) so light background/touch activity during single-core tests does not pin all
+                // three voltage rails simultaneously and trigger hardware LMh clamping on X2 (2995 vs 3187 MHz).
+                const uint64_t benchThresh = (d == 2u) ? 80u : (d == 1u ? 350u : 450u);
+                const bool benchBoost = boost && (d == 2u || busy[d] >= 150u);
+                if (busy[d] >= benchThresh || benchBoost) {
                     benchQuiet[d] = 0;
                     benchPeak = true;
                 } else if (benchQuiet[d] < 20u) {

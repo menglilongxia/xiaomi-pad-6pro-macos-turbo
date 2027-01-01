@@ -41,6 +41,10 @@
   - `userland/metal/mesa/0034-tu-autotune-Do-not-charge-pixel-bandwidth-for-UBWC-c.patch`（源 `0068`，@wuyi-levard）：Turnip autotune 折减 UBWC fast-clear 像素带宽。
   - `userland/metal/mesa/0035-ir3-Batch-independent-texture-fetches-and-guard-if-c.patch`（源 `0069`，@stmtc233）：片元着色器独立纹理采样合批与发散分支守卫。
   - `userland/metal/mesa/0036-ir3-merge_regs-Do-not-go-through-a-whole-set-for-eac.patch`（源 `0070`）：`ir3/merge_regs` 编译加速。
+  - `userland/metal/driver/Capabilities.mm`（commit `3e150ba`）：补全 `MTLGPUFamilyMetal3` 与 `MacCatalyst1/2` 能力声明（保留 `WindowServer <= Apple3` 避免慢速模糊）。
+  - `userland/metal/mesa/0037-tu-Skip-the-copy-for-empty-shader-binaries.patch`（源 `0057`，@John962-65）：跳过空着色器二进制的 `memcpy`。
+  - `userland/metal/mesa/0038-nir-search-Keep-the-known-low-zero-bits-when-an-inst.patch`（源 `0060`，@wuyi-levard）：`nir_opt_algebraic` 保留已知低位零分析结果大幅提速编译。
+  - `userland/metal/mesa/0039-nir-range_analysis-Stop-at-phis-whose-result-is-know.patch`（源 `0061`，@wuyi-levard）：`nir_range_analysis` 复用已知 phi 结果提速并收紧范围分析。
   - 以及随上游 `0.5.26` 继承的 TurnipMetal 主体驱动、弹出式虚拟键盘与 [`yzddmr6/ErhaiStatus`](https://github.com/yzddmr6/ErhaiStatus)（`MiPadTools` 基础）。
 
 ### 3. [`Chengdong-Yu/UniXNU-pong`](https://github.com/Chengdong-Yu/UniXNU-pong)
@@ -61,10 +65,12 @@
   - `userland/rotate/liuqin-rotated.m`：屏幕休眠时将旋转检测定时器从 `250 ms`（4 Hz）自动退避至 `2000 ms`（0.5 Hz），唤醒后立即恢复，降低待机唤醒耗电。
 
 ### 6. 本分支原创优化（`xiaomi-pad-6pro-macos-turbo`）
-- `package/GpuLlcc.h` & `drivers/LiuqinAdreno/PongAdrenoPlatform.cpp`：SM8475 2 MiB GPU LLCC（SCID 12）+ 512 KiB GPU HTW（SCID 11）放行 `PCB_ACT` 寄存器并在真机激活。
+- `package/GpuLlcc.h`、`drivers/LiuqinAdreno/PongAdrenoPlatform.cpp` & `package/BootDiagExport.c`：SM8475 2 MiB GPU LLCC（SCID 12）+ 512 KiB GPU HTW（SCID 11）+ 3 MiB CPUSS 系统缓存（SCID 1，`sm8450_data`）激活与遥测。
 - `userland/metal/mesa/0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch` & `userland/metal/driver/Texture.mm`：解锁 Adreno 730 在 WebGL2/ANGLE `MTLTextureUsagePixelFormatView` 与大尺寸共享采样纹理上的硬件 UBWC 与宏块平铺。
 - `package/HeatLimit.h`、`package/ShengPowerPolicy.h`、`package/ThermalProbe.cpp`、`package/ThermalMap.h`、`package/LiuqinStatus.cpp`：4 档实机功率/温控策略（含 d1/d2 解耦、Smart Bench 99°C + 105/108°C 熔断）、SM8475 真 TSENS 传感器映射与 `MiPadTools` 性能模式切换。
-- `package/BootWatchdogPolicy.c`：定位并修复 `vmm-hide=*` 下 `PerfPowerServices`（`PLSMCMetricsAgent getAllKeys`）100% CPU 死循环。
+- `package/BootWatchdogPolicy.c`：定位并修复 `vmm-hide=*` 下 `PerfPowerServices`（`PLSMCMetricsAgent getAllKeys`）100% CPU 死循环；启用 Release 对等 `validation_disables=0x35dec` 消除开发版内核热路径校验开销（保留串口/崩溃栈/IO 围栏）。
+- `patches/xnu-12377/liuqin-default-spill.patch`：修复 `sheng_edge_df_may_use_e()` 误判 `role == 0u` 导致 Default 优先级线程永不溢出至 A510 小核的死代码 Bug。
+- `userland/metal/driver/Draws.h` & `Draws.mm`：动态渲染状态、视口/裁剪框与顶点/索引缓冲绑定去重缓存（配合对象保活与 ICB 失效保护），降低高 Draw Call 几何吞吐开销。
 - `userland/rotate/liuqin-rotated.m`：兼容系统设置原生 `144 Hz`，防止登录与唤醒时误将 144 Hz 降回 120 Hz。
 
 ---

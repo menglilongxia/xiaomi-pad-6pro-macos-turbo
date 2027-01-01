@@ -35,3 +35,6 @@
 0034-tu-autotune-Do-not-charge-pixel-bandwidth-for-UBWC-c.patch
 0035-ir3-Batch-independent-texture-fetches-and-guard-if-c.patch
 0036-ir3-merge_regs-Do-not-go-through-a-whole-set-for-eac.patch
+0037-tu-Skip-the-copy-for-empty-shader-binaries.patch
+0038-nir-search-Keep-the-known-low-zero-bits-when-an-inst.patch
+0039-nir-range_analysis-Stop-at-phis-whose-result-is-know.patch
