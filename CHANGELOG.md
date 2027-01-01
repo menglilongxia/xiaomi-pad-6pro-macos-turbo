@@ -32,6 +32,8 @@
   - 新增 `0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch`，在 Adreno 730 硬件 `MUTABLEEN` 支持下为 `MTLTextureUsagePixelFormatView` 常规色表保留 UBWC。
   - 在 `Texture.mm` 将 `VK_IMAGE_USAGE_HOST_TRANSFER_BIT` 限于 `< 256×256` 小纹理，使大尺寸共享采样纹理通过 GPU staging 拷贝获得宏块平铺与 UBWC 压缩。
 
+- **实机验证（UniXNU Bench v2.8）**：综合 **`11,539`**（单核 **`3,444`** / 多核 `7,942` / 内存 **`4,358`** / GPU **`66,844`**），`PerfPowerServices` 降至 `0.1%` CPU，GPU 全程 `therm_cap=0` 零温控降频。
+
 ## 0.6.1（2027-01-01）
 
 - **真机激活 SM8475 2 MiB GPU LLCC + 512 KiB GPU HTW**：在 `package/GpuLlcc.h` 放行 `SHENG_LLCC_REG_PCB_ACT`，实机确认 `[gpu llcc] en=1 gpu=4 htw=3 st=2>1/2>1 fail=0:0x0:0x0`。
