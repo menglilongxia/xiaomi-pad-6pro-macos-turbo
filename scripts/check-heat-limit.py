@@ -143,6 +143,29 @@ int main(void) {
     printf("a start's first 150 s, eight busy cores: GPU %.0f MHz at %.1f degrees before, %.0f at %.1f now; the cores' work %.0f %% of before\n",
            old.gpu_mhz, old.gpu, now.gpu_mhz, now.gpu, now.work / old.work * 100);
     check(old.gpu_mhz < 450 && now.gpu_mhz >= 580 && now.gpu <= old.gpu + 1.5 && now.work >= old.work * 0.8, "a start");
+
+    // Turbo modes (2=High Performance, 3=Smart Bench): higher hold ceilings, decoupled d1/d2, faster cool recovery,
+    // 105 C clamp to HEAT_LEAST and 108 C hard emergency cutoff to 0.
+    check(heat_limit_hold_mc(2, 0) == HEAT_CPU_MC && heat_limit_hold_mc(3, 0) == HEAT_GPU_MC, "balanced holds");
+    check(heat_limit_hold_mc(2, 2) == HEAT_CPU_HIGH_MC && heat_limit_hold_mc(3, 2) == HEAT_GPU_HIGH_MC, "high holds");
+    check(heat_limit_hold_mc(2, 3) == HEAT_CPU_BENCH_MC && heat_limit_hold_mc(3, 3) == HEAT_GPU_BENCH_MC, "bench holds");
+    check(heat_limit_by_mode(1, 0, mc) == 89000 && heat_limit_by_mode(2, 0, mc) == 89000, "balanced couples d1/d2");
+    check(heat_limit_by_mode(1, 2, mc) == 80000 && heat_limit_by_mode(2, 2, mc) == 89000, "high decouples d1/d2");
+    check(heat_limit_by_mode(1, 3, mc) == 80000 && heat_limit_by_mode(2, 3, mc) == 89000, "bench decouples d1/d2");
+    s = (struct heat_limit){HEAT_FULL, 0};
+    heat_limit_next_mode(&s, 2, 2, 93999); check(s.pm == HEAT_FULL, "high holds below 94 C");
+    heat_limit_next_mode(&s, 2, 2, 94000); check(s.pm == 950, "high steps down at 94 C");
+    heat_limit_next_mode(&s, 2, 2, 90999); check(s.pm == 950, "high waits 2 cool ticks");
+    heat_limit_next_mode(&s, 2, 2, 90999); check(s.pm == HEAT_FULL, "high recovers faster once cool");
+    s = (struct heat_limit){HEAT_FULL, 0};
+    heat_limit_next_mode(&s, 2, 3, 95999); check(s.pm == HEAT_FULL, "bench holds below 96 C");
+    heat_limit_next_mode(&s, 2, 3, 96000); check(s.pm == 950, "bench steps down at 96 C");
+    heat_limit_next_mode(&s, 2, 3, 105000); check(s.pm == HEAT_LEAST, "bench 105 C clamps to HEAT_LEAST");
+    heat_limit_next_mode(&s, 2, 3, 108000); check(s.pm == 0, "bench 108 C triggers hard critical cutoff");
+    heat_limit_next_mode(&s, 2, 3, 92999); heat_limit_next_mode(&s, 2, 3, 92999);
+    check(s.pm == HEAT_LEAST, "bench recovers to least after critical cools");
+    heat_limit_next_mode(&s, 2, 3, 92999); heat_limit_next_mode(&s, 2, 3, 92999);
+    check(s.pm == HEAT_LEAST + HEAT_BENCH_UP_STEP, "bench climbs by 150 per mille");
     printf("PASS heat limit: %u checks\n", checks);
     return 0;
 }

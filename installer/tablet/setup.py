@@ -40,8 +40,8 @@ from disk import GIB, Refused, need  # noqa: E402
 
 # The newest release, by GitHub's interface and by its website. From some networks in China the website answers only now and then, while the
 # interface and the server that holds the files always do; the interface answers 60 questions an hour from one address.
-RELEASE = 'https://api.github.com/repos/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest'
-LATEST = 'https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest/download/'
+RELEASE = 'https://api.github.com/repos/menglilongxia/xiaomi-pad-6pro-macos-turbo/releases/latest'
+LATEST = 'https://github.com/menglilongxia/xiaomi-pad-6pro-macos-turbo/releases/latest/download/'
 LEAST_MACOS = 24          # GiB for the user's data
 WIPE = 16 << 20
 INITRD = Path('/sys/firmware/initrd')

@@ -15,7 +15,7 @@ bool GpuCpuPagesFit()
 IOReturn GpuCacheMaintain(void *mapping,size_t bytes,GpuCacheOperation op)
 {
     const uintptr_t end=uintptr_t(mapping)+bytes;
-    if(!mapping || !bytes || (uintptr_t(mapping)|bytes)%GpuPageSize)return kIOReturnBadArgument;
+    if(!mapping || !bytes || end<uintptr_t(mapping) || (uintptr_t(mapping)|bytes)%GpuPageSize)return kIOReturnBadArgument;
     /* 256 KiB at a time with the CPU pinned: the closing barrier completes the operations of the core that issued them, and preemption
      * stays off for a bounded time. */
     for(uintptr_t at=uintptr_t(mapping);at<end;) {

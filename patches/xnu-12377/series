@@ -52,3 +52,6 @@ liuqin-cpu-topology.patch
 liuqin-background-spill.patch
 liuqin-default-spill.patch
 liuqin-default-steal.patch
+liuqin-sm8475-machine-flags.patch
+liuqin-macos-lse-atomics.patch
+liuqin-macos-vmm-hide-wildcard.patch

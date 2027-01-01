@@ -399,15 +399,15 @@ index 815dfc5..a1dd133 100644
 +	    thread->sched_pri < BASEPRI_RTQUEUES &&
 +	    sheng_edge_gpu_render_boost != 0) {
 +		const uint32_t role = sheng_sched_thread_prime_role_ext(thread);
-+		if (role >= 3u) {
++		if (role >= 1u) {
 +			processor_set_t pset = processor->processor_set;
 +			const uint64_t prime_bit = 1ULL << sheng_edge_prime_cpu;
 +			if ((pset->recommended_bitmask & prime_bit) != 0 &&
 +			    (pset->pending_AST_URGENT_cpu_mask & prime_bit) == 0) {
-+				if ((pset->cpu_state_map[PROCESSOR_IDLE] & prime_bit) != 0) {
++				if ((pset->cpu_state_map[PROCESSOR_IDLE] & prime_bit) != 0 && (role >= 3u || ((reason & AST_QUANTUM) != 0 && !sheng_sched_has_active_gpu_render()))) {
 +					return true;
 +				}
-+				if ((reason & (AST_QUANTUM | AST_REBALANCE)) != 0 &&
++				if (role >= 3u && (reason & (AST_QUANTUM | AST_REBALANCE)) != 0 &&
 +				    (pset->cpu_state_map[PROCESSOR_RUNNING] & prime_bit) != 0) {
 +					processor_t prime_proc = processor_array[sheng_edge_prime_cpu];
 +					if (prime_proc != PROCESSOR_NULL && prime_proc->current_pri < BASEPRI_RTQUEUES &&
@@ -736,7 +736,7 @@ index b2aae03..38c42f2 100644
 +		return 2u;
 +	}
 +#endif
-+	if (thread->sched_pri >= BASEPRI_FOREGROUND) {
++	if (thread->sched_pri >= BASEPRI_FOREGROUND || thread->base_pri >= BASEPRI_DEFAULT) {
 +		return 1u;
 +	}
 +	return 0u;

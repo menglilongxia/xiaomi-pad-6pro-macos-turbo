@@ -180,14 +180,20 @@ TEXT
   chmod 600 "$SEED"; echo "account ready: $SEED"
 }
 
+build_jobs() {
+  if [ -n "${LIUQIN_JOBS:-}" ]; then echo "$LIUQIN_JOBS"; return; fi
+  local mem; mem=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
+  if [ "$mem" -gt 0 ] && [ "$mem" -le 15032385536 ]; then echo 4; else echo 8; fi
+}
+
 driver() {
-  local W="$PROJ/turnip-metal"; mkdir -p "$W"
+  local W="$PROJ/turnip-metal" J; J=$(build_jobs); mkdir -p "$W"
   [ -d "$W/venv" ] || { python3 -m venv "$W/venv" && "$W/venv/bin/pip" -q install meson mako pyyaml packaging ply; }
-  PATH="$W/venv/bin:$PATH" python3 "$DEVICE/scripts/build-turnip-metal.py" "$W/work" --jobs 8
+  PATH="$W/venv/bin:$PATH" python3 "$DEVICE/scripts/build-turnip-metal.py" "$W/work" --jobs "$J"
 }
 
 package() {   # data seed, device number, kernel arguments
-  local seed=$1 number=$2 arg args=(--kernel-arg usb=4 --kernel-arg exec-log=1 --kernel-arg build-tag=a) before after
+  local seed=$1 number=$2 arg args=(--kernel-arg build-tag=a) before after
   shift 2
   if [ -d "$PROJ/turnip-metal/work/TurnipMetal.bundle" ]; then
     export LIUQIN_TURNIP_METAL="$PROJ/turnip-metal/work/TurnipMetal.bundle"; args+=(--kernel-arg gpu-turnip=1)
@@ -195,10 +201,12 @@ package() {   # data seed, device number, kernel arguments
   for arg in "$@"; do args+=(--kernel-arg "$arg"); done
   bash "$DEVICE/scripts/build-status-app.sh" "$PROJ/status-app" > "$PROJ/status-app.log" 2>&1 || { tail -20 "$PROJ/status-app.log" >&2; die "MiPadTools did not build"; }
   export LIUQIN_STATUS_APP="$PROJ/status-app/build/MiPadTools.app"
+  UNIXNU_DEVICE="$DEVICE" python3 "$DEVICE/scripts/prepare-uefi-overlay.py" > /dev/null
   # A build that stopped in the firmware leaves uefi-sheng's patches in this generated checkout, and the next one refuses them.
   for arg in "$PROJ"/UniXNU/out/feeds/mu_basecore-*; do [ ! -e "$arg/.git" ] || git -C "$arg" checkout -q -- .; done
   before=$(shasum -a 256 "$WORK/boot/boot.img" 2> /dev/null | cut -c1-64 || true)
-  export UNIXNU_IPSW_JOBS=8 JOBS=8 UNIXNU_DATA_RAMDISK="$seed" UNIXNU_UNIQUE_CHIP_ID="$number" LIUQIN_RAM_GB="$(ram_gb)"
+  local J; J=$(build_jobs)
+  export UNIXNU_IPSW_JOBS=8 JOBS="$J" UNIXNU_DATA_RAMDISK="$seed" UNIXNU_UNIQUE_CHIP_ID="$number" LIUQIN_RAM_GB="$(ram_gb)"
   cd "$DEVICE"; nice -n 10 bash scripts/package.sh --ram "${LIUQIN_RAM_GB}gb" --os macos --page-size 16k --gpu-backend m2v --uefi "$PROJ/uefi-sheng" --data-ramdisk "$seed" "${args[@]}"
   after=$(shasum -a 256 "$WORK/boot/boot.img" | cut -c1-64)
   [ "$before" != "$after" ] || die "boot.img did not change"
@@ -210,7 +218,17 @@ boot() {
   [ -f "$SEED" ] || die "run the step account first"
   [ ! -e "$OUT/boot-$name.img" ] || die "first-start/boot-$name.img exists already; take another name"
   umask 077; [ -s "$CHIP" ] || openssl rand -hex 6 > "$CHIP"   # the tablet's own number, made once and then kept
-  package "$SEED" "$(tr -d '\n' < "$CHIP")" "$@"
+  local arg has_usb=0 has_log=0
+  for arg in "$@"; do
+    case "$arg" in
+      usb=*) has_usb=1 ;;
+      exec-log=*) has_log=1 ;;
+    esac
+  done
+  local boot_args=()
+  (( has_usb )) || boot_args+=(usb=4)
+  (( has_log )) || boot_args+=(exec-log=1)
+  package "$SEED" "$(tr -d '\n' < "$CHIP")" "${boot_args[@]}" "$@"
   mkdir -p "$OUT"; chmod 700 "$OUT"; cp "$WORK/boot/boot.img" "$OUT/boot-$name.img"
   echo "ready: $OUT/boot-$name.img"; echo "sha256: $(shasum -a 256 "$OUT/boot-$name.img" | cut -c1-64)"
 }
@@ -245,7 +263,9 @@ pack() {   # with an account of nobody's (admin, admin) and a placeholder for th
 system() {
   export LIUQIN_RAM_GB="$(ram_gb)"
   export UNIXNU_DEVICE="$(variant_device)"; umask 077
-  cd "$DEVICE"; python3 scripts/build-userdata-macos.py --page-size 16k
+  cd "$DEVICE"
+  python3 scripts/prepare-macos-install.py --page-size 16k
+  python3 scripts/build-userdata-macos.py --page-size 16k
   mkdir -p "$OUT"; chmod 700 "$OUT"
   python3 "$PROJ/UniXNU/scripts/make-android-sparse.py" "$WORK/userdata/userdata-root.img" "$OUT/userdata-root.simg"
   echo "ready: $OUT/userdata-root.simg"

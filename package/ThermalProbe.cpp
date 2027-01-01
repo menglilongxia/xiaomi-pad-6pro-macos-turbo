@@ -192,7 +192,8 @@ void sampleDomains() {
 void heatThread(void *, wait_result_t) {
     static const uint8_t group[4] = {THERMAL_GROUP_CPU_D0, THERMAL_GROUP_CPU_D1, THERMAL_GROUP_CPU_D2, THERMAL_GROUP_GPU};
     heat_limit limit[4] = {{HEAT_FULL, 0}, {HEAT_FULL, 0}, {HEAT_FULL, 0}, {HEAT_FULL, 0}}, yield = {HEAT_FULL, 0}, hard = {HEAT_FULL, 0};
-    bool limited = false, saver = false;
+    bool limited = false;
+    uint32_t lastMode = 0;
     unsigned looks = 0;
     for (;;) {
         IOSleep(HEAT_PERIOD_MS);
@@ -201,10 +202,13 @@ void heatThread(void *, wait_result_t) {
             sampleTemperatures();
             __atomic_clear(&gBusy, __ATOMIC_RELEASE);
         }
-        if (saver != (sheng_power_mode == 1)) {
-            saver = !saver;
-            IOLog("liuqin heat: Low Power Mode %s\n", saver ? "on" : "off");
+        const uint32_t mode = __atomic_load_n(&sheng_power_mode, __ATOMIC_ACQUIRE);
+        if (mode != lastMode) {
+            IOLog("liuqin heat: power mode %u -> %u\n", lastMode, mode);
+            lastMode = mode;
         }
+        const bool saver = (mode == 1u);
+        const bool turbo = (mode >= 2u);
         const bool rules = &liuqin_sched_rules && liuqin_sched_rules != 0;
         if (&sheng_sched_low_power) sheng_sched_low_power = saver && rules;
         if (&sheng_edge_bg_spill) sheng_edge_bg_spill = !saver && rules;
@@ -215,10 +219,10 @@ void heatThread(void *, wait_result_t) {
         heat_limit_next(&yield, HEAT_YIELD_MC, mc[3]);
         heat_limit_next(&hard, HEAT_GPU_HARD_MC, mc[3]);
         for (unsigned i = 0; i < 4; ++i) {
-            heat_limit_next(&limit[i], i < 3 ? HEAT_CPU_MC : HEAT_GPU_MC, heat_limit_by(i, mc));
-            uint32_t allowed = heat_limit_allowed(i, limit[i].pm);
-            if (rules && i == 3) allowed = heat_limit_gpu(allowed, hard.pm);
-            if (rules && heat_limit_yield(i, yield.pm) < allowed) allowed = heat_limit_yield(i, yield.pm);
+            heat_limit_next_mode(&limit[i], i, mode, heat_limit_by_mode(i, mode, mc));
+            uint32_t allowed = turbo ? limit[i].pm : heat_limit_allowed(i, limit[i].pm);
+            if (!turbo && rules && i == 3) allowed = heat_limit_gpu(allowed, hard.pm);
+            if (!turbo && rules && heat_limit_yield(i, yield.pm) < allowed) allowed = heat_limit_yield(i, yield.pm);
             native_heat_limit_pm[i] = saver && heat_limit_saver(i) < allowed ? heat_limit_saver(i) : allowed;
             now |= native_heat_limit_pm[i] != (saver ? heat_limit_saver(i) : (uint32_t)HEAT_FULL);
         }
@@ -226,7 +230,7 @@ void heatThread(void *, wait_result_t) {
         if (now == limited && (!now || ++looks < 60000 / HEAT_PERIOD_MS)) continue;
         limited = now;
         looks = 0;
-        IOLog("liuqin heat: %d %d %d mC, GPU %d mC: limits %u %u %u and %u per mille\n", native_thermal_now[group[0]],
+        IOLog("liuqin heat: mode=%u %d %d %d mC, GPU %d mC: limits %u %u %u and %u per mille\n", mode, native_thermal_now[group[0]],
               native_thermal_now[group[1]], native_thermal_now[group[2]], native_thermal_now[group[3]], native_heat_limit_pm[0],
               native_heat_limit_pm[1], native_heat_limit_pm[2], native_heat_limit_pm[3]);
     }

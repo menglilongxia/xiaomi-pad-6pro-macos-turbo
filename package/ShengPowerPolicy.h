@@ -25,6 +25,7 @@ SHENG_PM_ENUM {
     SHENG_PM_AUTO = 0u,
     SHENG_PM_LOW_POWER = 1u,
     SHENG_PM_HIGH_POWER = 2u,
+    SHENG_PM_BENCH = 3u,
 };
 
 // Bitmask of IOPMrootDomain PM settings and live AC state (sheng_pm_settings_mask).
@@ -97,7 +98,7 @@ void sheng_led_probe(void) __attribute__((weak_import));
 // Pure policy validation and evaluation helpers (freestanding, no global state access).
 static inline bool sheng_power_mode_valid(uint32_t mode)
 {
-    return mode <= SHENG_PM_HIGH_POWER;
+    return mode <= SHENG_PM_BENCH;
 }
 
 static inline uint32_t sheng_power_setting_apply(uint32_t mask, uint32_t bit, bool enabled)

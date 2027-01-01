@@ -32,4 +32,16 @@ static inline int lq_restart_target(const char *name) {
     }
     return -1;
 }
+
+// Map MiPadTools iokit-level (0=Balanced, 1..50=High Performance, 51..100=Bench) to kern.unixnu_power_mode (0, 2, 3) and back.
+static inline uint32_t lq_turbo_level_to_mode(uint32_t level) {
+    if (level == 0u) return 0u;
+    if (level <= 50u) return 2u;
+    return 3u;
+}
+static inline uint32_t lq_mode_to_turbo_level(uint32_t mode) {
+    if (mode == 2u) return 50u;
+    if (mode >= 3u) return 100u;
+    return 0u;
+}
 #endif

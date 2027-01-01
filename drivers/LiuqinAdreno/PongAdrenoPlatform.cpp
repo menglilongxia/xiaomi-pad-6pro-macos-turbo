@@ -19,6 +19,7 @@
 #include "PongAdrenoCp.h"
 #include "GpuLevelPolicy.h"
 #include "../../package/HeatLimit.h"
+#include "../../package/ShengPowerPolicy.h"
 
 extern "C" const uint8_t PongAdrenoGmuFirmware[];
 extern "C" const size_t PongAdrenoGmuFirmwareBytes;
@@ -693,9 +694,10 @@ static void gpu_dcvs_loop(void *, wait_result_t)
     // from the floor. Not at the top: typing or moving the pointer would hold 900 MHz the whole time.
     unsigned boost_ms = 800;
     PE_parse_boot_argn("gpu-dcvs-boost-ms", &boost_ms, sizeof(boost_ms));
-    uint64_t boost_abs = 0, wake_abs = 0;
+    uint64_t boost_abs = 0, wake_abs = 0, bench_hold_abs = 0;
     nanoseconds_to_absolutetime(uint64_t(boost_ms) * 1000000ull, &boost_abs);
     nanoseconds_to_absolutetime(50000000ull, &wake_abs);
+    nanoseconds_to_absolutetime(300000000ull, &bench_hold_abs);
 
     uint32_t mhz[PongAdrenoPowerLevelCount + 1] = {}; // by level, 1 the lowest
     for (unsigned l = 1; l <= PongAdrenoPowerLevelCount; ++l) mhz[l] = PongAdrenoPowerLevels[PongAdrenoPowerLevelCount - l].hz / 1000000u;
@@ -707,7 +709,7 @@ static void gpu_dcvs_loop(void *, wait_result_t)
 
     uint64_t last_busy = gmu_busy_ticks();
     uint64_t last_t = mach_absolute_time();
-    uint64_t idle_since = last_t, touch_end = 0, wake_end = 0;
+    uint64_t idle_since = last_t, touch_end = 0, wake_end = 0, bench_hold_end = 0;
     uint64_t win_busy = 0, win_ns = 0, win_mhz = 0;
     uint32_t touches = user_inputs();
     bool idle = false, resting = false;
@@ -741,9 +743,11 @@ static void gpu_dcvs_loop(void *, wait_result_t)
                                 (native_backlight_stats[0] >= 3) &&
                                 (native_backlight_stats[2] == 0);
         const uint32_t cur_mhz = mhz[cur];
-        const bool active = work_came || (busy_ns * 100ull >= ns) ||
+        const bool submitted = can_rest && jobs != jobs_before;
+        const bool active = work_came || submitted || (busy_ns * 100ull >= ns) ||
                             (rd(windows[PongGpuCore], 0x2018u) != rd(windows[PongGpuCore], 0x201cu));
 
+        const uint32_t power_mode = sheng_power_read_mode();
         unsigned want = cur;
         const bool rested_before = resting;
         resting = false;
@@ -751,15 +755,41 @@ static void gpu_dcvs_loop(void *, wait_result_t)
             // Drop to absolute lowest OPP (220 MHz, bus 5) immediately while display is off.
             want = 1;
             idle = true;
+            bench_hold_end = 0;
             load = {};
+        } else if (power_mode >= SHENG_PM_BENCH) {
+            // Smart Bench mode: snap immediately to 900 MHz + max DDR bus on any GPU load/job/input
+            // and hold 300 ms across frame gaps, but drop cleanly to 220 MHz when GPU is idle (e.g. during
+            // 90 s of CPU/Memory tests) so GPU static voltage does not bake the CPU die.
+            if (boost_abs && user_inputs() != touches) {
+                touches = user_inputs();
+                if (t >= touch_end) native_gpu_dcvs[13] = native_gpu_dcvs[13] + 1;
+                touch_end = t + boost_abs;
+            }
+            if (active || t < touch_end) {
+                bench_hold_end = t + bench_hold_abs;
+                want = PongAdrenoPowerLevelCount;
+                idle = false;
+            } else if (t < bench_hold_end) {
+                want = PongAdrenoPowerLevelCount;
+                idle = false;
+            } else {
+                want = 1;
+                idle = true;
+            }
+            if (work_came) rest_wakes = rest_wakes + 1;
+            const unsigned top = &native_heat_limit_pm ? heat_limit_top(mhz, 1, PongAdrenoPowerLevelCount, native_heat_limit_pm[3])
+                                                       : PongAdrenoPowerLevelCount;
+            if (want > top) want = top;
         } else {
+            const unsigned perf_floor = power_mode == SHENG_PM_HIGH_POWER && floor < 5u ? 5u : floor;
             bool rested = false;
             uint64_t quiet = 0;
             if (!active) absolutetime_to_nanoseconds(t - idle_since, &quiet);
-            want = lq_gpu_level_next(&load, mhz, PongAdrenoPowerLevelCount, floor, cur, busy_ns, ns);
+            want = lq_gpu_level_next(&load, mhz, PongAdrenoPowerLevelCount, perf_floor, cur, busy_ns, ns);
             if (!active) {
                 if (quiet >= 80000000ull) {
-                    want = floor;
+                    want = perf_floor;
                     rested = true;
                 }
             }
@@ -780,8 +810,8 @@ static void gpu_dcvs_loop(void *, wait_result_t)
             else if (t < wake_end) least = cur_mhz * 2u > 580u ? cur_mhz * 2u : 580u;
             const unsigned least_level = lq_gpu_level_for(mhz, PongAdrenoPowerLevelCount, least);
             if (want < least_level) want = least_level;
-            if (want < floor) want = floor;
-            if (lq_gpu_rests(rules, active, quiet) && LQ_GPU_REST_LEVEL < floor) {
+            if (want < perf_floor) want = perf_floor;
+            if (power_mode != SHENG_PM_HIGH_POWER && lq_gpu_rests(rules, active, quiet) && LQ_GPU_REST_LEVEL < perf_floor) {
                 want = LQ_GPU_REST_LEVEL;
                 resting = true;
                 if (!rested_before) rests = rests + 1;

@@ -642,7 +642,7 @@ static int unixnu_power_mode SYSCTL_HANDLER_ARGS {
   else __atomic_store_n(&sheng_power_mode, (uint32_t)value, __ATOMIC_RELEASE);
   return 0;
 }
-static const char d_power_mode[] BDE_DC = "Sheng platform power mode (0=auto, 1=low, 2=high)";
+static const char d_power_mode[] BDE_DC = "Sheng platform power mode (0=auto, 1=low, 2=high, 3=bench)";
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_power_mode, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, unixnu_power_mode, "I",
             d_power_mode);
 

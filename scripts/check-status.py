@@ -70,6 +70,8 @@ int main(void) {
     CHECK(lq_restart_target("fastboot") == 1 && lq_restart_target("none") == 0 && lq_restart_target("update") == 2);
     CHECK(lq_restart_target("android") == -1 && lq_restart_target("") == -1 && lq_restart_target(0) == -1);
     CHECK(lq_restart_target("fastboot2") == -1 && lq_restart_target("fast") == -1);
+    CHECK(lq_turbo_level_to_mode(0) == 0 && lq_turbo_level_to_mode(50) == 2 && lq_turbo_level_to_mode(100) == 3);
+    CHECK(lq_mode_to_turbo_level(0) == 0 && lq_mode_to_turbo_level(1) == 0 && lq_mode_to_turbo_level(2) == 50 && lq_mode_to_turbo_level(3) == 100);
     if (!failed) printf("%d", checks);
     return failed != 0;
 }
@@ -91,6 +93,8 @@ with tempfile.TemporaryDirectory() as folder:
 profile = (ROOT / 'status/profile.json5').read_text()
 named = re.findall(r'\{ iokit: "(\w+)", key: "([^"]+)"', profile)
 named += [('LiuqinStatus', re.search(rf'\b{k}: "([^"]+)"', profile)[1]) for k in ('request', 'pending')]
+for ctrl_iokit, ctrl_set, ctrl_level in re.findall(r'iokit: "(\w+)",\s*set: "([^"]+)",\s*level: "([^"]+)"', profile):
+    named += [(ctrl_iokit, ctrl_set), (ctrl_iokit, ctrl_level)]
 for name, key in named:
     text = (ROOT / SOURCES[name]).read_text()
     if not re.search(rf'class {name} : public IOService', text):

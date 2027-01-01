@@ -10,6 +10,7 @@
 #include "AppsSmmuLock.h"
 #include "MemoryVote.h"
 #include "QcomRpmh.h"
+#include "ShengPowerPolicy.h"
 
 extern "C" {
 void liuqin_memory_speed(uint32_t busyPm, int touched, int screenOff, uint64_t ns);
@@ -72,6 +73,7 @@ bool request(uint32_t rate) {
     if (!n) return false;
     for (unsigned i = 0; i < n; ++i) wr32(gRsc, kRscTcs + writes[i].offset, writes[i].value);
     bool idle = false;
+    for (unsigned i = 0; i < 15 && !idle; ++i) {IODelay(20); idle = rd32(gRsc, tcs + gLayout.status) & 1u;}
     for (unsigned i = 0; i < 5 && !idle; ++i) {IOSleep(1); idle = rd32(gRsc, tcs + gLayout.status) & 1u;}
     if (!idle) liuqin_memory_stats[3] = liuqin_memory_stats[3] + 1;
     const unsigned m = qcom_rpmh_finish(&gLayout, kTcs, writes, 16);
@@ -98,7 +100,8 @@ extern "C" void liuqin_memory_speed(uint32_t busyPm, int touched, int screenOff,
         IOLog("LIUQIN MEMORY: SH0 0x%x MC0 0x%x ACV 0x%x, votes for the highest rate %08x %08x %08x\n", gBcm[0].address, gBcm[1].address,
               gBcm[2].address, votes[0], votes[1], votes[2]);
     }
-    const int fast = memory_fast(&gWant, busyPm, touched, screenOff, static_cast<uint32_t>(ns / 1000000));
+    const int fast = memory_fast_for_mode(&gWant, busyPm, touched, screenOff, static_cast<uint32_t>(ns / 1000000),
+                                          sheng_power_read_mode());
     if (fast != now && request(fast ? kMemoryFast : kMemoryRest)) {
         if (now < 0) IOLog("LIUQIN MEMORY: the first request, %s, was %s\n", fast ? "fast" : "rest", liuqin_memory_stats[3] ? "not done after 5 ms" : "done");
         now = fast;

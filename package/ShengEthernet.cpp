@@ -52,6 +52,7 @@ static_assert(sizeof(IOEthernetInterface) == SHENG_ETHERNET_INTERFACE_SIZE, "IOE
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void sheng_ethernet_static_init(void) __asm__("__GLOBAL__sub_I_ShengEthernet.cpp");
 // Result of the probe: 0 not run, 1 started, negative: the step that failed.
+extern "C" errno_t ifnet_set_link_quality(ifnet_t, int);
 extern "C" volatile int sheng_ethernet_state = 0;
 extern "C" void sheng_wifi_awdl_radio_power(int on) __attribute__((weak_import));
 // The WiFi module's transmit function (consumes the frame; WifiNet.cpp), its Apple80211 request handler (an errno) and its link
@@ -586,7 +587,7 @@ public:
     }
     IOReturn disable(IONetworkInterface *) override {
         enabled = false;
-        setLinkStatus(kIONetworkLinkValid, nullptr);
+        link(false);
         if (isAwdl && &sheng_wifi_awdl_radio_power) sheng_wifi_awdl_radio_power(0);
         return kIOReturnSuccess;
     }
@@ -608,9 +609,18 @@ public:
     }
 #ifndef SHENG_WIFI_TX_HOST_TEST
     uint64_t linkSpeedBps = 1000ULL * 1000 * 1000;
+    // IOEthernetInterface only auto-updates link quality for kIOMediumEthernet;
+    // IEEE 802.11 controllers must report IFNET_LQM_THRESH_* explicitly so
+    // State:/Network/Interface/en0/LinkQuality leaves -2 (off) and apsd/PersistentConnection
+    // treats Wi-Fi as usable. (Origin: Chengdong-Yu/UniXNU-pong 53e5316)
+    static constexpr int kIfnetLqmOff = -2;
+    static constexpr int kIfnetLqmGood = 100;
     void link(bool up) {
         if (up) setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, medium, linkSpeedBps);
         else setLinkStatus(kIONetworkLinkValid, nullptr);
+        if (!isAwdl) {
+            if (ifnet_t ifp = bsdIfnet()) (void)ifnet_set_link_quality(ifp, up ? kIfnetLqmGood : kIfnetLqmOff);
+        }
     }
     void updateSpeed(uint64_t bps) {
         const uint64_t clamped = bps > 1000ULL * 1000 * 1000 ? bps : 1000ULL * 1000 * 1000;

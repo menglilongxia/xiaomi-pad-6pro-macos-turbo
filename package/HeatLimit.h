@@ -14,13 +14,21 @@ enum {
     HEAT_PERIOD_MS = 250,
     HEAT_CPU_MC = 92000,
     HEAT_GPU_MC = 85000,     /* in start 19 it was 80: the processor beside it kept the GPU at its lowest limit */
+    HEAT_CPU_HIGH_MC = 94000,  /* Performance mode (kern.unixnu_power_mode=2) CPU thermal ceiling */
+    HEAT_GPU_HIGH_MC = 90000,  /* Performance mode GPU thermal ceiling */
+    HEAT_CPU_BENCH_MC = 96000, /* Smart Bench mode (kern.unixnu_power_mode=3) CPU ceiling */
+    HEAT_GPU_BENCH_MC = 94000, /* Smart Bench mode GPU ceiling */
     HEAT_FAR_MC = 5000,      /* so much above it the limit falls three steps at a time */
     HEAT_REST_MC = 3000,     /* so much below it the limit may rise again */
-    HEAT_ALARM_MC = 105000,  /* the lowest frequency at once; Linux switches the chip off at 110 */
+    HEAT_ALARM_MC = 105000,  /* balanced/low: lowest frequency at once; turbo: clamp to HEAT_LEAST */
+    HEAT_CRITICAL_MC = 108000, /* absolute emergency cutoff to lowest frequency before Linux's 110 C shutdown */
     HEAT_FULL = 1000,        /* per mille of the highest frequency */
     HEAT_LEAST = 400,        /* below that a clock saves little and everything waits */
     HEAT_STEP = 50,
+    HEAT_HIGH_UP_STEP = 100, /* faster clock recovery once cool in Performance mode */
+    HEAT_BENCH_UP_STEP = 150,/* fastest clock recovery once cool in Bench mode */
     HEAT_REST_LOOKS = 4,     /* looks in a row below, before one step up */
+    HEAT_TURBO_REST_LOOKS = 2, /* 0.5 s below hold - rest before stepping up in Performance/Bench mode */
     HEAT_YIELD_MC = 82000,   /* the GPU's sensor: cores 0 to 6 give way before the GPU has to (heat_limit_yield) */
     HEAT_GPU_HARD_MC = 93000, /* the GPU's own limit goes below HEAT_GPU_KEEP only from here on */
     HEAT_GPU_KEEP = 650,     /* 580 MHz */
@@ -92,6 +100,47 @@ static inline uint32_t heat_limit_gpu(uint32_t pm, uint32_t hard)
 {
     const uint32_t keep = hard < HEAT_GPU_KEEP ? hard : (uint32_t)HEAT_GPU_KEEP;
     return pm > keep ? pm : keep;
+}
+
+/* Target thermal hold temperature (millidegrees) for part I (0..2 CPU clusters, 3 GPU) under kern.unixnu_power_mode. */
+static inline int32_t heat_limit_hold_mc(unsigned part, uint32_t mode)
+{
+    if (mode >= 3u) return part < 3u ? HEAT_CPU_BENCH_MC : HEAT_GPU_BENCH_MC;
+    if (mode == 2u) return part < 3u ? HEAT_CPU_HIGH_MC : HEAT_GPU_HIGH_MC;
+    return part < 3u ? HEAT_CPU_MC : HEAT_GPU_MC;
+}
+
+/* Mode-aware sensor coupling: modes 0/1 couple A710 (d1) and X2 (d2) via heat_limit_by();
+ * modes 2/3 (Performance/Bench) decouple them so a burst on X2 never throttles A710 or vice versa. */
+static inline int32_t heat_limit_by_mode(unsigned i, uint32_t mode, const int32_t mc[4])
+{
+    return mode >= 2u ? mc[i] : heat_limit_by(i, mc);
+}
+
+/* Mode-aware thermal state machine. Modes 0/1 match heat_limit_next() verbatim; modes 2/3 lift the hold ceiling, recover
+ * faster once cool, clamp to HEAT_LEAST at 105 C, and still enforce the hard 0-permille emergency cutoff at 108 C. */
+static inline void heat_limit_next_mode(struct heat_limit *s, unsigned part, uint32_t mode, int32_t mc)
+{
+    const int32_t hold_mc = heat_limit_hold_mc(part, mode);
+    if (mode < 2u) {
+        heat_limit_next(s, hold_mc, mc);
+        return;
+    }
+    const uint32_t up_step = mode >= 3u ? HEAT_BENCH_UP_STEP : HEAT_HIGH_UP_STEP;
+    if (mc != INT32_MIN && mc < hold_mc - HEAT_REST_MC) {
+        if (s->pm == HEAT_FULL || ++s->cool < HEAT_TURBO_REST_LOOKS) return;
+        s->pm += up_step;
+        if (s->pm < HEAT_LEAST) s->pm = HEAT_LEAST;
+        if (s->pm > HEAT_FULL) s->pm = HEAT_FULL;
+    } else if (mc >= HEAT_CRITICAL_MC) {
+        s->pm = 0;
+    } else if (mc >= HEAT_ALARM_MC) {
+        if (s->pm > HEAT_LEAST) s->pm = HEAT_LEAST;
+    } else if (mc >= hold_mc && s->pm > HEAT_LEAST) {
+        const uint32_t step = mc >= hold_mc + HEAT_FAR_MC ? 3 * HEAT_STEP : HEAT_STEP;
+        s->pm = s->pm > HEAT_LEAST + step ? s->pm - step : HEAT_LEAST;
+    }
+    s->cool = 0;
 }
 
 #endif /* LIUQIN_HEAT_LIMIT_H */

@@ -51,6 +51,7 @@
 #include <mach/mach_time.h>
 #include "CpuLevelPolicy.h"
 #include "HeatLimit.h"
+#include "ShengPowerPolicy.h"
 
 extern "C" volatile int32_t native_backlight_stats[8] __attribute__((weak_import));
 
@@ -310,7 +311,7 @@ uint32_t externalFrames() {
 void governorThread(void *, wait_result_t) {
     uint64_t lastIdle[kCpus] = {}, lastT = mach_absolute_time();
     for (unsigned c = 0; c < kCpus; ++c) lastIdle[c] = sheng_cpu_idle_mach((int)c);
-    unsigned cur[3] = {}, down[3] = {}, quiet[3] = {};
+    unsigned cur[3] = {}, down[3] = {}, quiet[3] = {}, benchQuiet[3] = {};
     bool ready[3] = {};
     uint64_t boostAbs = 0, boostEnd = 0;
     nanoseconds_to_absolutetime((uint64_t)gBoostMs * 1000000, &boostAbs);
@@ -405,6 +406,11 @@ void governorThread(void *, wait_result_t) {
         external = externalNow;
         const lq_cpu_scene scene = {t < inputEnd, framing || (!screenOff && t < gestureEnd), screenOff,
                                     !screenOff && !(&sheng_power_mode && sheng_power_mode == 1) && __builtin_popcount(externalRecent) >= 4};
+        const uint32_t powerMode = sheng_power_read_mode();
+        const bool highPerf = !screenOff && powerMode == SHENG_PM_HIGH_POWER;
+        const bool benchMode = !screenOff && powerMode >= SHENG_PM_BENCH;
+        const unsigned downNeed = highPerf ? 8u : 4u;
+        bool anyBenchPeak = false;
         uint32_t ratio[3] = {}, busy32[3] = {(uint32_t)busy[0], (uint32_t)busy[1], (uint32_t)busy[2]};
         uint32_t busiest = 0;   // work of the busiest core, per mille of what its group can do at its highest clock
         IOLockLock(gLock);
@@ -424,7 +430,24 @@ void governorThread(void *, wait_result_t) {
             }
             const uint32_t ranKHz = l.khz[cur[d]];
             unsigned want = l.count - 1;
-            if (busy[d] < 900) {
+            bool benchPeak = false;
+            if (benchMode) {
+                // Smart Bench: snap immediately to peak clock on any real load (>= 12% busy), touch, or frame;
+                // hold peak for 16 windows (~256 ms) across subtest gaps, then drop cleanly to idle so unused
+                // domains stay cool instead of pre-baking the SoC before/during benchmarks.
+                if (busy[d] >= 120u || boost || framing) {
+                    benchQuiet[d] = 0;
+                    benchPeak = true;
+                } else if (benchQuiet[d] < 16u) {
+                    ++benchQuiet[d];
+                    benchPeak = true;
+                }
+                anyBenchPeak |= benchPeak;
+            } else {
+                benchQuiet[d] = 0;
+            }
+            const uint64_t hiThresh = highPerf ? 650u : 900u;
+            if (!benchPeak && busy[d] < hiThresh) {
                 const uint64_t need = l.khz[cur[d]] * busy[d] * 125 / 100000;
                 want = 0;
                 while (want + 1 < l.count && l.khz[want] < need) ++want;
@@ -444,28 +467,36 @@ void governorThread(void *, wait_result_t) {
                     fullState[d] += stateKHz / 1000;
                 }
             }
-            if (rules) want = lq_cpu_level_next(&group[d], &gTable[d], d, cur[d], busy32[d], &scene);
-            else if (framing)
+            if (benchPeak) {
+                want = l.count - 1;
+            } else if (rules) {
+                want = lq_cpu_level_next(&group[d], &gTable[d], d, cur[d], busy32[d], &scene);
+            } else if (framing) {
                 while (want + 1 < l.count && (uint64_t)l.khz[want] * 100 < (uint64_t)l.khz[l.count - 1] * gFramePct) ++want;
-            if (!rules && d > 0) {
+            }
+            if (highPerf) {
+                const uint64_t floorPct = d > 0 ? 70u : 50u;
+                while (want + 1 < l.count && (uint64_t)l.khz[want] * 100 < (uint64_t)l.khz[l.count - 1] * floorPct) ++want;
+            }
+            if (!rules && !benchPeak && d > 0) {
                 quiet[d] = busy[d] < 100 ? quiet[d] + 1 : 0;
                 if (screenOff) {
                     const unsigned cap = l.count > 3 ? l.count / 3 : 0;
                     if (want > cap) want = cap;
                 } else if (boost) want = l.count - 1;
-                else if (quiet[d] < 12)
+                else if (!benchMode && quiet[d] < 12)
                     while (want + 1 < l.count && l.khz[want] * 2 < l.khz[l.count - 1]) ++want;
             }
             if (&native_heat_limit_pm) {
                 const unsigned top = heat_limit_top(l.khz, 0, l.count - 1, native_heat_limit_pm[d]);
                 if (want > top) want = top;
-                if (cur[d] > top) down[d] = 4;   // at once
+                if (cur[d] > top) down[d] = downNeed;   // at once
             }
             if (want > cur[d]) {
                 cur[d] = want; down[d] = 0; setLevel(d, want); ++changes[d];
             } else if (want < cur[d]) {
                 // CpuLevelPolicy.h has looked at four windows already.
-                if (rules || ++down[d] >= 4) {cur[d] = want; down[d] = 0; setLevel(d, want); ++changes[d];}
+                if ((rules && !highPerf) || ++down[d] >= downNeed) {cur[d] = want; down[d] = 0; setLevel(d, want); ++changes[d];}
             } else {
                 down[d] = 0;
             }
@@ -481,10 +512,10 @@ void governorThread(void *, wait_result_t) {
         }
         if (rules) {
             if (!l3Ready) l3Ready = gL3.voted >= 0 && buildL3();   // after sheng_cpufreq_poll's vote for the highest, where it starts
-            if (l3Ready) setL3(lq_l3_next(&l3, gL3Levels.khz, gL3Levels.count, gL3At, ratio, busy32, &scene));
+            if (l3Ready) setL3(anyBenchPeak ? gL3Levels.count - 1 : lq_l3_next(&l3, gL3Levels.khz, gL3Levels.count, gL3At, ratio, busy32, &scene));
         }
         if (l3Ready) l3Ns += (uint64_t)gL3Levels.khz[gL3At] / 1000 * ns;
-        gWaitMs = rules ? lq_cpu_wait_ms(&calm, busiest, (uint32_t)(ns / 1000000), &scene) : 16;
+        gWaitMs = (benchMode || highPerf) ? 16 : (rules ? lq_cpu_wait_ms(&calm, busiest, (uint32_t)(ns / 1000000), &scene) : 16);
         IOLockUnlock(gLock);
         __atomic_store_n(&native_cpufreq_sum_ns, native_cpufreq_sum_ns + ns, __ATOMIC_RELEASE);
         if (native_cpufreq_rec *ring = native_cpufreq_ring) {

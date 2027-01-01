@@ -45,15 +45,17 @@ enum {
 };
 static const char *const thermal_group_name[THERMAL_GROUPS] = {"cpu0-3", "cpu4-6", "cpu7", "cpuss", "gpu", "modem", "other", "unnamed"};
 
-/* The group of each sensor, [controller][sensor] for SM8475 (tsens0: CPU clusters & CPUSS; tsens1: GPU & subsystems). */
+/* The group of each sensor, [controller][sensor] for SM8475 (verified against mainline Linux sm8450.dtsi thermal-zones):
+ *   tsens0 (0x0c263000): 0=aoss0, 1..4=cpuss0/1/3/4, 5..10=cpu4..6 (top/bottom, A710 d1),
+ *                        11..13=cpu7 (top/mid/bottom, X2 d2), 14..15=gpu (top/bottom).
+ *   tsens1 (0x0c265000): 0=aoss1, 1..4=cpu0..3 (A510 d0), 5..9=cdsp0..2/video/mem,
+ *                        10..13=modem0..3, 14..15=camera0..1. */
 #define TG(x) THERMAL_GROUP_##x
 static const uint8_t thermal_group_of[THERMAL_CONTROLLERS][THERMAL_SENSORS] = {
-    /* tsens0: aoss0, cpu0..3 (E), cpuss0..2, cpu4..6 (Gold), cpu7 (Prime) */
-    {TG(OTHER), TG(CPU_D0), TG(CPU_D0), TG(CPU_D0), TG(CPU_D0), TG(CPUSS), TG(CPUSS), TG(CPUSS), TG(CPU_D1), TG(CPU_D1), TG(CPU_D1),
-     TG(CPU_D1), TG(CPU_D1), TG(CPU_D2), TG(CPU_D2), TG(CPU_D2)},
-    /* tsens1: aoss1, gpuss-0..5, cdsp/video/camera/mem/ddr/other */
-    {TG(OTHER), TG(GPU), TG(GPU), TG(GPU), TG(GPU), TG(GPU), TG(GPU), TG(OTHER), TG(OTHER), TG(OTHER), TG(OTHER),
-     TG(OTHER), TG(OTHER), TG(OTHER), TG(OTHER), TG(OTHER)},
+    {TG(OTHER), TG(CPUSS), TG(CPUSS), TG(CPUSS), TG(CPUSS), TG(CPU_D1), TG(CPU_D1), TG(CPU_D1), TG(CPU_D1), TG(CPU_D1), TG(CPU_D1),
+     TG(CPU_D2), TG(CPU_D2), TG(CPU_D2), TG(GPU), TG(GPU)},
+    {TG(OTHER), TG(CPU_D0), TG(CPU_D0), TG(CPU_D0), TG(CPU_D0), TG(OTHER), TG(OTHER), TG(OTHER), TG(OTHER), TG(OTHER), TG(MODEM),
+     TG(MODEM), TG(MODEM), TG(MODEM), TG(OTHER), TG(OTHER)},
 };
 #undef TG
 
@@ -65,14 +67,18 @@ static inline int32_t thermal_status_mc(uint32_t status)
     return tenths * 100;
 }
 
-/* One sensor from up to three reads of its status word, in the order read: the first valid one, otherwise the value two consecutive
- * reads agree on (the later of the two), otherwise none. Returns 1 with *mc set, 0 for none. */
+/* Prefer the first valid reading. Otherwise require two consecutive nonzero words with matching temperatures:
+ * a silent bus can return repeated zeros. Returns 1 with *mc set, 0 for none. */
 static inline int thermal_pick(const uint32_t *status, unsigned reads, int32_t *mc)
 {
     for (unsigned i = 0; i < reads; ++i)
         if (status[i] & THERMAL_STATUS_VALID) {*mc = thermal_status_mc(status[i]); return 1;}
     for (unsigned i = 1; i < reads; ++i)
-        if ((status[i] & THERMAL_STATUS_TEMP_MASK) == (status[i - 1] & THERMAL_STATUS_TEMP_MASK)) {*mc = thermal_status_mc(status[i]); return 1;}
+        if (status[i] != 0 && status[i - 1] != 0 &&
+            (status[i] & THERMAL_STATUS_TEMP_MASK) == (status[i - 1] & THERMAL_STATUS_TEMP_MASK)) {
+            *mc = thermal_status_mc(status[i]);
+            return 1;
+        }
     return 0;
 }
 

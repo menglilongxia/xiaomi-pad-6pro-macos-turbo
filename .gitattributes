@@ -1,0 +1,6 @@
+# Preserve Unix LF line endings for upstream hash-checked sources and patches.
+drivers/QcomIris/deps/** text eol=lf
+patches/** text eol=lf
+status/*.patch text eol=lf
+userland/metal/mesa/*.patch text eol=lf
+scripts/*.sh text eol=lf

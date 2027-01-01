@@ -24,11 +24,13 @@
 #include <IOKit/IOUserClient.h>
 #include <libkern/OSKextLib.h>
 #include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
 #include <mach/kmod.h>
 #include <mach/mach_time.h>
 #include <pexpert/pexpert.h>
 #include "LiuqinStatus.h"
+#include "ShengPowerPolicy.h"
 #include "ThermalProbe.h"
 
 extern kmod_info_t g_kernel_kmod_info;
@@ -90,6 +92,9 @@ class LiuqinStatus : public IOService {
         const uint32_t gpu = native_gpu_dcvs[5] ? native_gpu_dcvs[5] : native_liuqin_gpu_stats[4];
         if (gpu) number("gpu-mhz", gpu);
         if (native_gpu_dcvs[6]) number("gpu-max-mhz", native_gpu_dcvs[6]);
+        const uint32_t powerMode = sheng_power_read_mode();
+        number("power-mode", powerMode);
+        number("turbo-level", lq_mode_to_turbo_level(powerMode));
         const uint32_t hz = native_legacy_refresh_hz();
         if (hz) number("refresh-hz", hz);
         IOLockUnlock(lock);
@@ -117,7 +122,25 @@ public:
     // Called in the calling process's thread.
     IOReturn setProperties(OSObject *properties) override {
         OSDictionary *dict = OSDynamicCast(OSDictionary, properties);
-        OSString *name = dict && dict->getCount() == 1 ? OSDynamicCast(OSString, dict->getObject("request-next")) : nullptr;
+        if (!dict || dict->getCount() != 1) return kIOReturnBadArgument;
+        if (OSNumber *levelNum = OSDynamicCast(OSNumber, dict->getObject("set-turbo-level"))) {
+            const uint32_t level = levelNum->unsigned32BitValue();
+            if (level > 100u) return kIOReturnBadArgument;
+            if (IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess &&
+                IOUserClient::clientHasPrivilege(current_task(), "console") != kIOReturnSuccess) return kIOReturnNotPrivileged;
+            const uint32_t mode = lq_turbo_level_to_mode(level);
+            if (sheng_power_policy_set_mode) sheng_power_policy_set_mode(mode, 1);
+            else if (&sheng_power_mode) __atomic_store_n(&sheng_power_mode, mode, __ATOMIC_RELEASE);
+            else return kIOReturnUnsupported;
+            IOLockLock(lock);
+            number("power-mode", mode);
+            number("turbo-level", lq_mode_to_turbo_level(mode));
+            IOLockUnlock(lock);
+            messageClients(kIOMessageServicePropertyChange);
+            IOLog("liuqin status: turbo-level %u -> power-mode %u\n", level, mode);
+            return kIOReturnSuccess;
+        }
+        OSString *name = OSDynamicCast(OSString, dict->getObject("request-next"));
         const int target = name ? lq_restart_target(name->getCStringNoCopy()) : -1;
         if (target < 0) return kIOReturnBadArgument;
         if (IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess &&

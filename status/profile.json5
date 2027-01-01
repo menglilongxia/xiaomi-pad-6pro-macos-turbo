@@ -7,9 +7,9 @@
   // The device name is the device tree's /product product-name (board.toml).
   device: { symbol: "ipad.landscape" },
   platform: {
-    github: "fangjiejiee/xiaomi-pad-6pro-2-macos",
+    github: "menglilongxia/xiaomi-pad-6pro-macos-turbo",
     // The VERSION of the installed release (scripts/build-wifi-userspace.py). Without one the app does not look for newer ones.
-    directory: "/Library/Application Support/xiaomi-pad-6pro-2-macos",
+    directory: "/Library/Application Support/xiaomi-pad-6pro-macos-turbo",
     upgrade: "docs/INSTALL.md#更新",
     // A job of the image opens the app at login, and each image brings the app that belongs to it.
     manages_app: true,
@@ -36,6 +36,19 @@
     // The Wi-Fi interface is an Ethernet one to macOS (drivers/LiuqinWifi).
     network_classes: { ShengWifiInterface: "wifi" },
   },
+  // package/LiuqinStatus.cpp: 0 = Balanced (92C), 50 = High Performance (94C + DDR 3196 MHz), 100 = Smart Bench (96C + instant peak)
+  controls: [
+    {
+      id: "turbo-mode",
+      kind: "iokit-level",
+      label: { en: "Turbo Mode", "zh-Hans": "性能模式" },
+      symbol: "flame.fill",
+      iokit: "LiuqinStatus",
+      set: "set-turbo-level",
+      level: "turbo-level",
+      levels: [50, 100],
+    },
+  ],
   // package/LiuqinStatus.cpp
   boot_switch: {
     iokit: "LiuqinStatus",

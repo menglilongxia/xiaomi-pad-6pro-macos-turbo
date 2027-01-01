@@ -77,4 +77,16 @@ static inline int memory_fast(struct memory_want *w, uint32_t busy_pm, int touch
     else w->left_ms = w->left_ms > ms ? w->left_ms - ms : 0;
     return w->left_ms != 0;
 }
+
+/* Mode-aware memory rate policy: Performance (2) and Bench (3) hold LPDDR5 at 3196 MHz while the screen is on so
+ * single-threaded workloads never drop to 2092 MHz after the touch boost expires. Never fast while the screen is off. */
+static inline int memory_fast_for_mode(struct memory_want *w, uint32_t busy_pm, int touched, int screen_off, uint32_t ms,
+                                       uint32_t power_mode) {
+    if (screen_off) return (int)(w->left_ms = 0);
+    if (power_mode >= 2u) {
+        w->left_ms = kMemoryHoldMs;
+        return 1;
+    }
+    return memory_fast(w, busy_pm, touched, screen_off, ms);
+}
 #endif
