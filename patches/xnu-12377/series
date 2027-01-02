@@ -55,3 +55,4 @@ liuqin-default-steal.patch
 liuqin-sm8475-machine-flags.patch
 liuqin-macos-lse-atomics.patch
 liuqin-macos-vmm-hide-wildcard.patch
+liuqin-prime-x2-rescue.patch

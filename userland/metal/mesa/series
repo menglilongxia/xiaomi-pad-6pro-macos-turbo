@@ -38,3 +38,4 @@
 0037-tu-Skip-the-copy-for-empty-shader-binaries.patch
 0038-nir-search-Keep-the-known-low-zero-bits-when-an-inst.patch
 0039-nir-range_analysis-Stop-at-phis-whose-result-is-know.patch
+0040-tu-autotune-Default-to-fast-converging-profiled-mode.patch

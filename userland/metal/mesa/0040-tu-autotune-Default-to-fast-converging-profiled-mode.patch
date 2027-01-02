@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xiaomi-pad-6pro-macos-turbo <noreply@github.com>
+Date: Sat, 2 Jan 2027 09:45:00 +0800
+Subject: [PATCH] tu/autotune: Default to fast-converging profiled mode
+
+The default BANDWIDTH heuristic estimates SYSMEM vs GMEM solely from
+attachment pixel bandwidth and samples passed, ignoring vertex/geometry
+binning cost. On Adreno 730 (a7xx_gen1), mutable color attachments such
+as ANGLE/WebGL2 FBOs created with MTLTextureUsagePixelFormatView disable
+UBWC, which prevents 0034's UBWC clear-bandwidth discount from firing
+and causes BANDWIDTH to send high-triangle geometry passes (e.g.
+153,600 triangles per pass in 3 draws) to GMEM even though GMEM runs
+the vertex shader twice (binning + per-tile) and is 1.65-2.0x slower
+than SYSMEM on live hardware (36.8 ms vs 22.3 ms at 220 MHz).
+
+Switch the default autotune algorithm from BANDWIDTH to PROFILED
+(preserving TU_AUTOTUNE_ALGO overrides and WindowServer's per-pass
+DrawingChoice override via 0030), and tighten PROFILED initial
+convergence (MIN_PROFILE_DURATION_COUNT 5 -> 2, immediate post-probe
+seed to 85/15, FAST_STEP_DELTA 5 -> 10, FAST_MIN/MAX 2..98) so short
+and long render workloads converge to the hardware-measured faster mode
+within 2-3 submissions while staying continuously adaptive.
+
+Inspired by UniXNU NativeAdrenoMetal M5.0 promoting TU_AUTOTUNE_ALGO=profiled
+as default.
+---
+ src/freedreno/vulkan/tu_autotune.cc | 16 +++++++++-------
+ 1 file changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autotune.cc
+--- a/src/freedreno/vulkan/tu_autotune.cc
++++ b/src/freedreno/vulkan/tu_autotune.cc
+@@ -94,7 +94,7 @@ enum class tu_autotune::algorithm : uint8_t {
+    PREFER_SYSMEM = 3, /* Always use SYSMEM unless we have strong evidence that GMEM is better. */
+    PREFER_GMEM = 4,   /* Always use GMEM unless we have strong evidence that SYSMEM is better. */
+ 
+-   DEFAULT = BANDWIDTH, /* Default algorithm, used if no other is specified. */
++   DEFAULT = PROFILED, /* Default algorithm, used if no other is specified. */
+ };
+ 
+ /* Modifier flags, these modify the behavior of the autotuner in a user-defined way. */
+@@ -1069,7 +1069,7 @@ static uint32_t
+ struct tu_autotune::rp_history {
+  private:
+    /* Amount of duration samples for profiling before we start averaging. */
+-   static constexpr uint32_t MIN_PROFILE_DURATION_COUNT = 5;
++   static constexpr uint32_t MIN_PROFILE_DURATION_COUNT = 2;
+ 
+    adaptive_average<uint64_t> sysmem_rp_average;
+    adaptive_average<uint64_t> gmem_rp_average;
+@@ -1208,18 +1208,18 @@ struct tu_autotune::rp_history {
+                sysmem_prob = sysmem_ema.count < gmem_ema.count ? PROBABILITY_PREFER_SYSMEM : PROBABILITY_PREFER_GMEM;
+                should_reset = true;
+             } else {
++               uint64_t avg_sysmem = sysmem_ema.get();
++               uint64_t avg_gmem = gmem_ema.get();
++
+                if (should_reset) {
+-                  sysmem_prob = PROBABILITY_MID;
++                  sysmem_prob = avg_sysmem < avg_gmem ? 85 : (avg_gmem < avg_sysmem ? 15 : PROBABILITY_MID);
+                   should_reset = false;
+                }
+ 
+                /* Adjust probability based on timing results. */
+-               constexpr uint32_t FAST_STEP_DELTA = 5, FAST_MIN_PROBABILITY = 5, FAST_MAX_PROBABILITY = 95;
++               constexpr uint32_t FAST_STEP_DELTA = 10, FAST_MIN_PROBABILITY = 2, FAST_MAX_PROBABILITY = 98;
+                constexpr uint32_t SLOW_STEP_DELTA = 1, SLOW_MIN_PROBABILITY = 1, SLOW_MAX_PROBABILITY = 99;
+ 
+-               uint64_t avg_sysmem = sysmem_ema.get();
+-               uint64_t avg_gmem = gmem_ema.get();
+-
+                if (avg_gmem < avg_sysmem) {
+                   if (sysmem_prob > FAST_MIN_PROBABILITY && sysmem_prob <= FAST_MAX_PROBABILITY)
+                      sysmem_prob = MAX2(sysmem_prob - FAST_STEP_DELTA, FAST_MIN_PROBABILITY);

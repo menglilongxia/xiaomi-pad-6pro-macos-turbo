@@ -1,0 +1,139 @@
+Avoid holding Prime Cortex-X2 (CPU 7) empty and idle for a sleeping client's 250 ms GPU
+submit lease, and actively rescue stranded foreground/default threads off Gold A710 cores
+onto idle Cortex-X2.
+
+On SM8475 desktop/browser workloads (including UniXNU Bench single-core CPU and memory
+tests, Safari, and UI apps with ~8 Hz progress/status redraws), occasional 0.1 ms GPU
+submissions continuously refreshed the 250 ms sheng_gpu_render_max_expire lease even while
+the submitting thread was asleep. sheng_prime_reserved_for_render() treated that sleeping
+lease as reserving CPU 7 exclusively for role >= 3, steering single-threaded USER_INTERACTIVE,
+USER_INITIATED, and DEFAULT workloads onto Gold A710 (cpu 4-6) and leaving Cortex-X2 (cpu 7)
+56-76% idle. Meanwhile sched_edge_balance() only pulled role >= 3 off Gold onto idle CPU 7.
+
+Fix all three sites while keeping active GPU render protection and Low Power Mode intact:
+- sheng_prime_reserved_for_render(): only reserve CPU 7 when a role >= 3 render thread is
+  actually running on or dispatching to CPU 7, never while CPU 7 is idle.
+- sched_edge_thread_avoid_processor(): rebalance stranded role >= 1 threads off Gold onto
+  idle CPU 7 on AST_QUANTUM | AST_REBALANCE (respecting sheng_sched_low_power for <= DEFAULT).
+- sched_edge_balance(): when CPU 7 goes idle, pull the highest-priority stranded Gold thread
+  (preferring active role >= 3 GPU renderers, then highest priority role >= 1 outside
+  Low Power Mode) onto idle CPU 7 (rate-limited to >= 500 us).
+
+Applies after liuqin-default-steal.patch and sheng-cpu-sched-ccidx.patch.
+
+diff --git a/osfmk/kern/sched_clutch.c b/osfmk/kern/sched_clutch.c
+--- a/osfmk/kern/sched_clutch.c
++++ b/osfmk/kern/sched_clutch.c
+@@ -2020,6 +2020,7 @@ extern bool sheng_sched_has_active_gpu_render(void);
+ extern bool sheng_sched_tg_is_gpu_render(uint64_t tg_id);
+ extern uint32_t sheng_sched_thread_prime_role_ext(thread_t thread);
+ extern uint32_t sheng_sched_cpu_running_role(int cpuid);
++extern volatile uint32_t sheng_sched_low_power;
+ 
+ static inline uint8_t
+ sched_clutch_ui_critical_interactivity_floor(
+@@ -6103,19 +6104,23 @@ sched_edge_thread_avoid_processor(processor_t processor, thread_t thread, ast_t
+ 	}
+ 
+ #if __AMP__
+-	/* Intra-PSET Prime X3 rescue: rebalance active GPU render threads stranded on Gold back to Prime CPU 7. */
++	/* Intra-PSET Prime X2 rescue: rebalance active GPU render threads (role >= 3) and
++	 * stranded foreground/default threads (role >= 1, outside Low Power Mode) off Gold
++	 * back onto idle Prime CPU 7. */
+ 	if (processor->processor_set->pset_type == PSET_AMP_P &&
+ 	    sheng_edge_prime_cpu >= 0 && sheng_edge_prime_cpu < 64 &&
+ 	    processor->cpu_id != sheng_edge_prime_cpu &&
+ 	    thread->sched_pri < BASEPRI_RTQUEUES &&
+ 	    sheng_edge_gpu_render_boost != 0) {
+ 		const uint32_t role = sheng_sched_thread_prime_role_ext(thread);
+-		if (role >= 1u) {
++		const bool low_power = __atomic_load_n(&sheng_sched_low_power, __ATOMIC_RELAXED) != 0 &&
++		    thread->sched_pri <= BASEPRI_DEFAULT;
++		if (role >= 1u && !low_power) {
+ 			processor_set_t pset = processor->processor_set;
+ 			const uint64_t prime_bit = 1ULL << sheng_edge_prime_cpu;
+ 			if ((pset->recommended_bitmask & prime_bit) != 0 &&
+ 			    (pset->pending_AST_URGENT_cpu_mask & prime_bit) == 0) {
+-				if ((pset->cpu_state_map[PROCESSOR_IDLE] & prime_bit) != 0 && (role >= 3u || ((reason & AST_QUANTUM) != 0 && !sheng_sched_has_active_gpu_render()))) {
++				if ((pset->cpu_state_map[PROCESSOR_IDLE] & prime_bit) != 0 && (role >= 3u || (reason & (AST_QUANTUM | AST_REBALANCE)) != 0)) {
+ 					return true;
+ 				}
+ 				if (role >= 3u && (reason & (AST_QUANTUM | AST_REBALANCE)) != 0 &&
+@@ -6320,8 +6325,9 @@ sched_edge_balance(processor_t idle_processor, processor_set_t idle_pset)
+ {
+ 	assert(idle_processor == current_processor());
+ #if __AMP__
+-	/* Active pull onto idle Prime X3: if a Gold core is running an active GPU render thread (role >= 3),
+-	 * IPI it to rebalance onto idle Prime CPU 7 immediately (rate-limited to >= 500 us). */
++	/* Active pull onto idle Prime X2: if a Gold core is running an active GPU render thread (role >= 3)
++	 * or a stranded foreground/default thread (role >= 1, respecting Low Power Mode),
++	 * IPI it to rebalance onto idle Prime CPU 7 immediately (rate-limited to >= 500 us). */
+ 	if (idle_pset->pset_type == PSET_AMP_P &&
+ 	    sheng_edge_prime_cpu >= 0 && sheng_edge_prime_cpu < 64 &&
+ 	    idle_processor->cpu_id == sheng_edge_prime_cpu &&
+@@ -6336,21 +6342,33 @@ sched_edge_balance(processor_t idle_processor, processor_set_t idle_pset)
+ 		const uint64_t now = mach_absolute_time();
+ 		const uint64_t last = os_atomic_load(&sheng_prime_last_pull_abs, relaxed);
+ 		if (last == 0 || (now > last && (now - last) >= interval)) {
++			const bool low_power = __atomic_load_n(&sheng_sched_low_power, __ATOMIC_RELAXED) != 0;
+ 			uint64_t running_map = idle_pset->cpu_state_map[PROCESSOR_RUNNING] &
+ 			    ~os_atomic_load(&idle_pset->pending_AST_PREEMPT_cpu_mask, relaxed) &
+ 			    ~(1ULL << sheng_edge_prime_cpu);
+ 			int best_cpu = -1;
++			uint32_t best_role = 0u;
+ 			integer_t best_pri = -1;
+ 			for (int cpuid = lsb_first(running_map); cpuid >= 0; cpuid = lsb_next(running_map, cpuid)) {
+-				if (sheng_sched_cpu_running_role(cpuid) < 3u) {
++				const uint32_t cand_role = sheng_sched_cpu_running_role(cpuid);
++				if (cand_role < 1u) {
+ 					continue;
+ 				}
+ 				processor_t cand = processor_array[cpuid];
+ 				if (cand == PROCESSOR_NULL || cand->current_is_bound || cand->current_pri >= BASEPRI_RTQUEUES) {
+ 					continue;
+ 				}
+-				if (cand->current_pri > best_pri) {
++				if (low_power && cand_role < 3u && cand->current_pri <= BASEPRI_DEFAULT) {
++					continue;
++				}
++				const bool cand_render = cand_role >= 3u;
++				const bool best_render = best_role >= 3u;
++				if (best_cpu < 0 ||
++				    (cand_render && !best_render) ||
++				    (cand_render == best_render &&
++				     (cand->current_pri > best_pri || (cand->current_pri == best_pri && cand_role > best_role)))) {
+ 					best_pri = cand->current_pri;
++					best_role = cand_role;
+ 					best_cpu = cpuid;
+ 				}
+ 			}
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -409,8 +409,24 @@ sheng_prime_reserved_for_render(processor_set_t pset, thread_t thread, uint32_t
+ 	    !sheng_edge_gpu_render_boost || thread->sched_pri >= BASEPRI_RTQUEUES || role >= 3u) {
+ 		return false;
+ 	}
+-	return (pset->recommended_bitmask & ~(1ULL << sheng_edge_prime_cpu)) != 0 &&
+-	       sheng_sched_has_active_gpu_render();
++	if ((pset->recommended_bitmask & ~(1ULL << sheng_edge_prime_cpu)) == 0 ||
++	    !sheng_sched_has_active_gpu_render()) {
++		return false;
++	}
++	/* Only reserve Prime X2 when an active GPU render thread (role >= 3) is actually
++	 * running on or dispatching to Prime X2; never hold Prime X2 idle for a sleeping
++	 * client's 250 ms GPU submit lease while compute/memory threads sit on Gold A710. */
++	if (sheng_sched_cpu_running_role(sheng_edge_prime_cpu) >= 3u) {
++		return true;
++	}
++	const uint64_t prime_bit = 1ULL << sheng_edge_prime_cpu;
++	if ((pset->cpu_state_map[PROCESSOR_DISPATCHING] & prime_bit) != 0) {
++		processor_t prime_proc = processor_array[sheng_edge_prime_cpu];
++		if (prime_proc != PROCESSOR_NULL && prime_proc->current_pri <= BASEPRI_FOREGROUND) {
++			return true;
++		}
++	}
++	return false;
+ }
+ 
+ /* Attempt to take over busy Prime X3 (CPU 7) for a role >= 2 thread (active GPU renderer / UI critical)
