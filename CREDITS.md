@@ -66,7 +66,9 @@
 
 ### 6. 本分支原创优化（`xiaomi-pad-6pro-macos-turbo`）
 - `package/GpuLlcc.h`、`drivers/LiuqinAdreno/PongAdrenoPlatform.cpp` & `package/BootDiagExport.c`：SM8475 2 MiB GPU LLCC（SCID 12）+ 512 KiB GPU HTW（SCID 11）+ 3 MiB CPUSS 系统缓存（SCID 1，`sm8450_data`）激活与遥测。
-- `userland/metal/mesa/0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch` & `userland/metal/driver/Texture.mm`：解锁 Adreno 730 在 WebGL2/ANGLE `MTLTextureUsagePixelFormatView` 与大尺寸共享采样纹理上的硬件 UBWC 与宏块平铺。
+- `userland/metal/mesa/0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch` & `userland/metal/driver/Texture.mm`：限制 `VK_IMAGE_USAGE_HOST_TRANSFER_BIT` 于 `< 256×256` 小纹理以保障大尺寸共享采样纹理走 GPU staging 压入 TILE6_3 + UBWC（`0031` 仅作用于支持 `ubwc_all_formats_compatible` 的架构，在 Adreno 730 `a7xx_gen1` 上保持完整 `MTLTextureUsagePixelFormatView` 视图一致性）。
+- `userland/metal/mesa/0040-tu-autotune-Default-to-fast-converging-profiled-mode.patch`（受 UniXNU NativeAdrenoMetal M5.0 启用 `TU_AUTOTUNE_ALGO=profiled` 思路启发）：修复 Mesa Turnip `emit_metric_timestamp()` 漏发 `tu_cs_emit_wfi()` 导致 SYSMEM 读到前端入队耗时的问题及概率向下步进 `uint32_t` 下溢问题，引入 `rp_key` draw 数量级分桶、单 draw 归一化、确定性 1+1 首探及收敛后 `1/32` 零停顿抽样。
+- `patches/xnu-12377/liuqin-prime-x2-rescue.patch`：修复桌面低频 GPU 合成持续续期 `sheng_gpu_render_max_expire` 租约导致空闲 Cortex-X2 超大核被隔离、拒收高优先级 CPU 线程的调度问题。
 - `package/HeatLimit.h`、`package/ShengPowerPolicy.h`、`package/ThermalProbe.cpp`、`package/ThermalMap.h`、`package/LiuqinStatus.cpp`：4 档实机功率/温控策略（含 d1/d2 解耦、Smart Bench 99°C + 105/108°C 熔断）、SM8475 真 TSENS 传感器映射与 `MiPadTools` 性能模式切换。
 - `package/BootWatchdogPolicy.c`：定位并修复 `vmm-hide=*` 下 `PerfPowerServices`（`PLSMCMetricsAgent getAllKeys`）100% CPU 死循环；启用 Release 对等 `validation_disables=0x35dec` 消除开发版内核热路径校验开销（保留串口/崩溃栈/IO 围栏）。
 - `patches/xnu-12377/liuqin-default-spill.patch`：修复 `sheng_edge_df_may_use_e()` 误判 `role == 0u` 导致 Default 优先级线程永不溢出至 A510 小核的死代码 Bug。

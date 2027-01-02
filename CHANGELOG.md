@@ -1,6 +1,23 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # 更新记录（Changelog）
 
+## 0.7.5（Turnip `PROFILED` 硬件计时修复与 Cortex-X2 调度完整版，2027-01-02）
+
+> 合并了 `0.7.2`–`0.7.5` 连续实机迭代的全部底层修复，均为 100% 正规内核与图形驱动工程（零跑分特判、保持完整 Metal 视图一致性与 `105/108°C` 温控硬保护）。
+
+- **修复 Turnip `tu_autotune` `PROFILED` 模式两大底层 Bug 并启用稳态零停顿调优（`userland/metal/mesa/0040-tu-autotune-Default-to-fast-converging-profiled-mode.patch`）**：
+  - **补齐 GPU 时间戳 `WFI` 同步**：修复 Mesa Turnip `emit_metric_timestamp()` 直接执行 `CP_REG_TO_MEM(CP_ALWAYS_ON_COUNTER)` 漏发 `tu_cs_emit_wfi()` 的 Bug（与 `tu_query_pool.cc:vkCmdWriteTimestamp2` 对齐），根除 SYSMEM 通道因缺少每 tile Resolve 同步仅测到 CP 前端入队耗时（`~0.5 ms`）而系统性错杀 GMEM 的问题，并补全时间戳差值下溢防护。
+  - **修复概率步进 `uint32_t` 无符号下溢**：将向下收敛步进改为饱和减法，避免 `5u - 10u` 下溢成 `4,294,967,291` 导致所有 GMEM 占优场景永久错锁 SYSMEM。
+  - **粗粒度 draw 数量级分桶与单 draw 归一化**：在 `rp_key` 加入 `util_logbase2(drawcall_count) >> 1` 分桶，并按 `MAX2(entry.draw_count, 1u)` 归一化 GPU 耗时，防止小批预热 pass 污染大批量高过绘 pass。
+  - **确定性 1+1 首探 + 稳态零 `WFI` 抽样**：采用 `MIN_PROFILE_DURATION_COUNT=1`、`100/0` 确定性探测与 `85/15` 快速收敛；收敛至稳态后自动降频为 `1/32` 抽样（锁定后 `0` 抽样），未抽样帧跳过 `rp_entry` 挂载，彻底消除稳态 `WFI` 停顿与 autotune BO 分配开销。
+- **修复 Prime Cortex-X2 超大核空闲租约滞留（`patches/xnu-12377/liuqin-prime-x2-rescue.patch`）**：桌面低频 UI 合成持续刷新 `250 ms` 的 `sheng_gpu_render_max_expire` 租约导致 `sheng_prime_reserved_for_render()` 长期返回真、即便 CPU 7 处于空闲也拒收普通高优先级 CPU 线程。修复后单线程 X2 驻留率从 `37.9%` 提升至 **`97.0%`**（`1T-USER_INTERACTIVE`）与 `24.5% → 71.0%`（`1T-DEFAULT`），多核冷态调度吞吐全面提升。
+- **实机验证（12 GB + 512 GB 天马屏，UniXNU Bench v2.8，Mode 3 / `sched_profile=1` / 60 Hz）**：
+  - 综合分暴涨至 **`13,400`**（较 `0.7.1` 的 `12,472` 大涨 **`+928` 分**），**GPU 飙升至 `98,905`**（较 `0.7.1` 暴涨 **`+16,248` 分 / `+19.7%`**），**CPU 多核冲上 `8,642`**（`+472` 分），单核 `3,481`，内存 `4,475`。
+  - GPU 全 6 项同步破纪录：`gpu_texture_fill 11.438 GPix/s`、`gpu_bloom_postfx 2,548.7 FPS`、`gpu_raymarch_3d 4,452.0 FPS`、`gpu_shader_fp32 355.4 GFLOPS`、`gpu_geometry_tris 460.1 MTris/s`、`gpu_particle_sph 416.0 MPts/s`。
+  - 三路 5.5 MiB LLCC（`fail=0`）、Touch ID、前后双摄（`stage=11`）、触控笔 2 代、144 Hz 与 `liuqin-rotated` 全部通过验证。
+
+---
+
 ## 0.7.1（内核热路径与 TurnipMetal 性能强化版，2027-01-02）
 
 - **XNU Release 对等热路径（`package/BootWatchdogPolicy.c`）**：将 `validation_disables` 从 `0x11040` 提升至 `0x35dec`，通过 XNU 原生 `KF_*_OVRD` 静态键关闭开发版内核的 `mach_assert`/`lck_rw_debug`、`pmap` PV 列表校验、`procref` 系统调用追踪、`comprsv`/`matv`/`traptrace`/`iotrace`/`sched_debug_pmc` 等热路径校验开销，同时完整保留串口日志（`0x2`）、栈快照（`0x10`）与 IO 超时围栏（`0x8000`）。
