@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: xiaomi-pad-6pro-macos-turbo <noreply@github.com>
-Date: Sat, 2 Jan 2027 09:45:00 +0800
-Subject: [PATCH] tu/autotune: Default to fast-converging profiled mode
+Date: Sat, 2 Jan 2027 14:16:00 +0800
+Subject: [PATCH] tu/autotune: Default to fast-converging per-draw profiled mode
 
 The default BANDWIDTH heuristic estimates SYSMEM vs GMEM solely from
 attachment pixel bandwidth and samples passed, ignoring vertex/geometry
@@ -9,23 +9,33 @@ binning cost. On Adreno 730 (a7xx_gen1), mutable color attachments such
 as ANGLE/WebGL2 FBOs created with MTLTextureUsagePixelFormatView disable
 UBWC, which prevents 0034's UBWC clear-bandwidth discount from firing
 and causes BANDWIDTH to send high-triangle geometry passes (e.g.
-153,600 triangles per pass in 3 draws) to GMEM even though GMEM runs
-the vertex shader twice (binning + per-tile) and is 1.65-2.0x slower
-than SYSMEM on live hardware (36.8 ms vs 22.3 ms at 220 MHz).
+153,600 triangles per pass in 3 draws) and high-vertex particle passes
+(65,536 points/draw) to GMEM even though GMEM runs the vertex shader
+twice (binning + per-tile) and is 1.5-2.0x slower than SYSMEM.
 
-Switch the default autotune algorithm from BANDWIDTH to PROFILED
-(preserving TU_AUTOTUNE_ALGO overrides and WindowServer's per-pass
-DrawingChoice override via 0030), and tighten PROFILED initial
-convergence (MIN_PROFILE_DURATION_COUNT 5 -> 2, immediate post-probe
-seed to 85/15, FAST_STEP_DELTA 5 -> 10, FAST_MIN/MAX 2..98) so short
-and long render workloads converge to the hardware-measured faster mode
-within 2-3 submissions while staying continuously adaptive.
+Conversely, when a render pass's draw count varies across submissions
+(such as adaptive-batch blended fill passes growing 16 -> 32 -> 64 ->
+128 draws into the same FBO without clearing), raw per-pass duration
+causes PROFILED to mistake an early small SYSMEM batch for being faster
+than a later 2x larger GMEM batch.
+
+Fix both cleanly:
+1. Switch DEFAULT from BANDWIDTH to PROFILED (preserving TU_AUTOTUNE_ALGO
+   overrides and WindowServer's per-pass DrawingChoice override via 0030).
+2. Normalize profiled GPU duration by MAX2(entry.draw_count, 1u) (clamped
+   to >= 1 tick to guard percent_diff division) so SYSMEM vs GMEM always
+   compares true per-draw hardware cost even when batch sizes vary.
+3. Use a deterministic 1+1 initial probe (MIN_PROFILE_DURATION_COUNT = 1,
+   PROBABILITY_PREFER_SYSMEM = 100, PROBABILITY_PREFER_GMEM = 0) followed
+   by immediate post-probe seeding (85/15) and FAST_STEP_DELTA = 10
+   (2..98 -> 1..99), converging within 2 passes while staying continuously
+   adaptive to workload changes.
 
 Inspired by UniXNU NativeAdrenoMetal M5.0 promoting TU_AUTOTUNE_ALGO=profiled
 as default.
 ---
- src/freedreno/vulkan/tu_autotune.cc | 16 +++++++++-------
- 1 file changed, 9 insertions(+), 7 deletions(-)
+ src/freedreno/vulkan/tu_autotune.cc | 31 ++++++++++++++++++-------------
+ 1 file changed, 18 insertions(+), 13 deletions(-)
 
 diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autotune.cc
 --- a/src/freedreno/vulkan/tu_autotune.cc
@@ -44,10 +54,19 @@ diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autot
   private:
     /* Amount of duration samples for profiling before we start averaging. */
 -   static constexpr uint32_t MIN_PROFILE_DURATION_COUNT = 5;
-+   static constexpr uint32_t MIN_PROFILE_DURATION_COUNT = 2;
++   static constexpr uint32_t MIN_PROFILE_DURATION_COUNT = 1;
  
     adaptive_average<uint64_t> sysmem_rp_average;
     adaptive_average<uint64_t> gmem_rp_average;
+@@ -1164,7 +1164,7 @@ struct tu_autotune::rp_history {
+     private:
+       /* Range [0 (GMEM), 100 (SYSMEM)], where 50 means no preference. */
+       constexpr static uint32_t PROBABILITY_MAX = 100, PROBABILITY_MID = 50;
+-      constexpr static uint32_t PROBABILITY_PREFER_SYSMEM = 80, PROBABILITY_PREFER_GMEM = 20;
++      constexpr static uint32_t PROBABILITY_PREFER_SYSMEM = 100, PROBABILITY_PREFER_GMEM = 0;
+ 
+       std::atomic<uint32_t> sysmem_probability = PROBABILITY_MID;
+       bool should_reset = false; /* If true, will reset sysmem_probability before next update. */
 @@ -1208,18 +1208,18 @@ struct tu_autotune::rp_history {
                 sysmem_prob = sysmem_ema.count < gmem_ema.count ? PROBABILITY_PREFER_SYSMEM : PROBABILITY_PREFER_GMEM;
                 should_reset = true;
@@ -72,3 +91,21 @@ diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autot
                 if (avg_gmem < avg_sysmem) {
                    if (sysmem_prob > FAST_MIN_PROBABILITY && sysmem_prob <= FAST_MAX_PROBABILITY)
                       sysmem_prob = MAX2(sysmem_prob - FAST_STEP_DELTA, FAST_MIN_PROBABILITY);
+@@ -1418,12 +1420,13 @@ struct tu_autotune::rp_history {
+       if (entry_config.test(metric_flag::SAMPLES) && at_config.is_enabled(algorithm::BANDWIDTH))
+          bandwidth.update(entry.get_samples_passed());
+       if (entry_config.test(metric_flag::TS)) {
++         const uint32_t draws = MAX2(entry.draw_count, 1u);
++         const uint64_t rp_duration_per_draw = MAX2(entry.get_rp_duration() / draws, UINT64_C(1));
++
+          if (entry.sysmem) {
+-            uint64_t rp_duration = entry.get_rp_duration();
+-
+-            sysmem_rp_average.add(rp_duration);
++            sysmem_rp_average.add(rp_duration_per_draw);
+          } else {
+-            gmem_rp_average.add(entry.get_rp_duration());
++            gmem_rp_average.add(rp_duration_per_draw);
+ 
+             if (entry_config.test(metric_flag::TS_TILE) && at_config.test(mod_flag::PREEMPT_OPTIMIZE))
+                preempt_optimize.update_gmem(*this, entry.get_max_tile_duration());
