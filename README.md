@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | **一、上游基线** | [`UniXNU/UniXNU`](https://github.com/UniXNU/UniXNU) · [`fangjiejiee/xiaomi-pad-6pro-2-macos`](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos) (`0.5.26`) | macOS 27.3 16K 启动链、TurnipMetal Adreno 730 基础驱动、系统设置 60/120/144 Hz、USB 3.0 + 外接显示器 GPU 复制、QcomIris 视频硬解/硬编、Wi-Fi/蓝牙/AWDL、快充、双系统安装器与 `MiPadTools` |
 | **二、社区硬件与驱动精华整合** | [`Dimerry/UniXNU-liuqin`](https://github.com/Dimerry/UniXNU-liuqin) (`0.5.27`) · [`yzddmr6/TurnipMetal`](https://github.com/yzddmr6/TurnipMetal) (`1.3.0`) · [`Chengdong-Yu/UniXNU-pong`](https://github.com/Chengdong-Yu/UniXNU-pong) · [`a414339491-source/xiaomi-pad6max-macos`](https://github.com/a414339491-source/xiaomi-pad6max-macos) · [`xin1104/oneplus-pad-pro-macos`](https://github.com/xin1104/oneplus-pad-pro-macos) | 原生 **FPC1264 Touch ID 指纹解锁**、**前后双摄（IMX596 + S5KJN1）+ ISP/CDAF 自动对焦**、**SLPI 自动亮度与四向自动旋转（带息屏降频防耗电）**、**小米灵感触控笔 2 代 + 磁吸充电 HUD**、**麦克风降噪**、**8 GB 低位内存**、**TurnipMetal 1.3.0 编译器/着⾊器/UBWC 自动调优/广色域跳过转换优化**、**AWDL 零拷贝与 `Oerrs` 修复**、**触摸起手提频**、**安装器代理与双渠道更新** |
-| **三、本分支原创性能与稳定性工程** | `xiaomi-pad-6pro-macos-turbo` (`0.6.0` – `0.7.0`) | **SM8475 2 MiB GPU LLCC + 512 KiB GPU HTW 真机激活**、**Adreno 730 WebGL2/Metal 硬件 UBWC 解锁**（修复 `PixelFormatView` 与大尺寸共享纹理禁用 UBWC 及线性退化）、**四档功率/温控引擎（Balanced / Low Power / Performance / Smart Bench 99°C + d1/d2 传感器解耦 + 105/108°C 硬保护）**、**SM8475 真 TSENS 传感器分离**、**修复 `PerfPowerServices` 在 `vmm-hide=*` 下 100% CPU 死循环**、**原生 144 Hz 与 `liuqin-rotated` 兼容修复** |
+| **三、本分支原创性能与稳定性工程** | `xiaomi-pad-6pro-macos-turbo` (`0.6.0` – `0.7.1`) | **SM8475 三路 5.5 MiB 系统缓存（2 MiB GPU LLCC + 512 KiB GPU HTW + 3 MiB CPUSS LLCC）真机激活**、**XNU Release 对等热路径（`validation_disables=0x35dec`）与 Edge 调度溢出修复**、**Adreno 730 WebGL2/Metal 硬件 UBWC 解锁与 TurnipMetal 全量渲染状态/缓冲绑定去重缓存**、**四档功率/温控引擎（Balanced / Low Power / Performance / Smart Bench 99°C + d1/d2 传感器解耦 + 105/108°C 硬保护）**、**SM8475 真 TSENS 传感器分离**、**修复 `PerfPowerServices` 100% CPU 死循环**、**原生 144 Hz 与 `liuqin-rotated` 兼容修复** |
 
 完整逐文件溯源与许可证清单见 **[CREDITS.md](CREDITS.md)**。
 
@@ -38,7 +38,8 @@
 ## 本分支核心特性
 
 ### 1. SM8475 / Adreno 730 底层性能工程
-- **真机激活 2 MiB GPU LLCC + 512 KiB GPU HTW**（[GpuLlcc.h](package/GpuLlcc.h)）：放行 SM8475 LLCC PCB 激活寄存器，实机确认 SCID 12（2 MiB GPU）与 SCID 11（512 KiB GPUHTW）从 `2 -> 1` 完整就绪（`en=1 gpu=4 htw=3 st=2>1/2>1 fail=0`），Adreno 730 GBIF 4-bank 校验全通。
+- **真机激活三路 5.5 MiB 系统缓存（LLCC）**（[GpuLlcc.h](package/GpuLlcc.h)）：在放行 SM8475 LLCC PCB 激活寄存器的基础上，实机确认 **SCID 12（2 MiB GPU）+ SCID 11（512 KiB GPUHTW）+ SCID 1（3 MiB CPUSS）** 三路系统缓存全部从 `2 -> 1` 零报错激活（`en=1 gpu=4 htw=3 cpuss=3:2>1 st=2>1/2>1 fail=0`）。
+- **XNU Release 对等热路径与 Edge 调度修复**（[BootWatchdogPolicy.c](package/BootWatchdogPolicy.c) · [liuqin-default-spill.patch](patches/xnu-12377/liuqin-default-spill.patch)）：通过 `validation_disables=0x35dec` 关闭开发版内核热路径校验开销（保留串口/崩溃栈/IO 围栏），并修复 `sheng_edge_df_may_use_e()` 死代码打通 Default 优先级线程 P→E 溢出。
 - **解锁 Adreno 730 硬件 UBWC 与平铺布局**：
   - [0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch](userland/metal/mesa/0031-tu-Keep-UBWC-for-mutable-images-on-ubwc_all_formats_compatible.patch)：在 Adreno 730 硬件 `MUTABLEEN` 支持下，为 ANGLE / WebGL2 等携带 `MTLTextureUsagePixelFormatView` 的常规色表纹理与离屏 FBO 保留硬件 UBWC。
   - [Texture.mm](userland/metal/driver/Texture.mm)：将 `VK_IMAGE_USAGE_HOST_TRANSFER_BIT` 限制在 `< 256×256` 小纹理，避免 `≥ 256×256` 的共享采样纹理（如 `BGRA8Unorm`）关闭 UBWC 并退化为线性布局，改为 GPU staging 拷贝直接压入 TILE6_3 + UBWC。
@@ -103,6 +104,7 @@
 | `0.6.1-turbo` | **2 MiB GPU LLCC + 512 KiB HTW 真机激活**（注：含 `sched_profile=2` 与 `PerfPowerServices` 已知问题） | 11,220 | 3,118 | **8,161** | 4,112 | **66,263** |
 | `0.6.2-turbo` | 修复 `PerfPowerServices` 100% 死循环 + Mode 3 99°C + Adreno 730 硬件 UBWC 解锁（`therm_cap=0`） | **11,539** | **3,444** | 7,942 | **4,358** | **66,844** |
 | `0.7.0` | 合入 Dimerry `0.5.27` 全套硬件 + TurnipMetal `1.3.0` 编译器/纹理合批/UBWC 自动调优优化（`gpu_texture_fill` 翻倍至 `10.16`） | **12,040** | 3,399 | 7,763 | 4,246 | **80,707** |
+| **`0.7.1`** | **三路 5.5 MiB LLCC（首次激活 3 MiB CPUSS SCID 1）+ XNU Release 对等热路径 `0x35dec` + Edge 溢出修复 + TurnipMetal `Draws.mm` 状态去重缓存 + `Metal3` + Mesa `0037`–`0039`** | **12,472** | **3,459** | **8,170** | **4,490** | **82,657** |
 
 ---
 

@@ -11,6 +11,7 @@
   - 在 `Draws.h` / `Draws.mm` 新增全量动态渲染状态、视口/裁剪框与顶点/索引缓冲绑定去重缓存（含对象保活防 ABA 与 ICB 执行后失效保护），大幅削减 WebGL2/ANGLE 重复 `vkCmdSet*` / `vkCmdBindVertexBuffers2` / `vkCmdBindIndexBuffer` 开销。
   - 在 `Capabilities.mm` 补全 `MTLGPUFamilyMetal3` 与 `MacCatalyst1/2`（保持 `WindowServer <= Apple3`）。
   - 合入 `yzddmr6/TurnipMetal 1.3.0` 补丁 `0037`–`0039`（空着色器跳过拷贝、`nir_search` 低位零缓存、`nir_range_analysis` 已知 phi 剪枝）。
+- **实机验证（12 GB + 512 GB 天马屏，UniXNU Bench v2.8，Mode 3 / 60 Hz）**：综合再涨 **+432 分冲至 `12,472`**，四大核心维度全线刷新纪录——单核 **`3,459`** / 多核 **`8,170`** / 内存 **`4,490`**（`mem_seq_write` 达 `38.75 GB/s`、`mem_btree_sqlite` 达 `233.78`）/ **TurnipMetal GPU `82,657`**（`gpu_texture_fill` 达 `10.98`、`gpu_raymarch_3d` 达 `4,123`）；实机确认三路 LLCC 全部激活（`[gpu llcc] en=1 gpu=4 htw=3 cpuss=3:2>1 fail=0`）、Edge 小核拥堵骤降 9 倍、Touch ID/双摄/触控笔 2 代/144 Hz 全稳、`therm_cap=0`。
 
 ---
 
