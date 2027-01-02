@@ -1,15 +1,16 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: xiaomi-pad-6pro-macos-turbo <noreply@github.com>
-Date: Sat, 2 Jan 2027 15:00:00 +0800
-Subject: [PATCH] tu/autotune: Fix WFI timestamping and fast zero-stall profiled mode
+Date: Sat, 2 Jan 2027 20:22:00 +0800
+Subject: [PATCH] tu/autotune: Fix WFI timestamping, uint32 underflow, and zero-stall profiled mode
 
-Fixes an upstream Turnip PROFILED autotuner bug on Adreno 730 where
-emit_metric_timestamp() emitted CP_REG_TO_MEM(CP_ALWAYS_ON_COUNTER)
-without CP_WAIT_FOR_IDLE (unlike tu_query_pool.cc:vkCmdWriteTimestamp2).
-In SYSMEM mode, no per-tile resolve barriers precede end_renderpass, so
-CP_REG_TO_MEM captured CP frontend enqueue latency (~0.5 ms) instead of
-actual 3D retirement time (e.g. 88 ms), systematically misclassifying
-heavy-overdraw blended passes (where GMEM is 2x faster) as SYSMEM.
+Fixes two bugs in PROFILED autotune mode on Adreno 730:
+1. emit_metric_timestamp() emitted CP_REG_TO_MEM(CP_ALWAYS_ON_COUNTER)
+   without CP_WAIT_FOR_IDLE (unlike tu_query_pool.cc:vkCmdWriteTimestamp2),
+   capturing CP enqueue latency instead of 3D retirement time in SYSMEM.
+2. Saturating uint32_t subtraction when stepping sysmem_prob downward by
+   FAST_STEP_DELTA (10) toward FAST_MIN_PROBABILITY (2): previously
+   MAX2(5u - 10u, 2u) underflowed to 0xFFFFFFFB (4,294,967,291), flipping
+   every GMEM-faster render pass into 100% SYSMEM forever.
 
 Key changes:
 1. Switch DEFAULT algorithm from BANDWIDTH to PROFILED (preserving
@@ -21,10 +22,10 @@ Key changes:
    rp_key and normalize GPU duration by MAX2(entry.draw_count, 1u), so
    small warmup passes never pollute steady-state heavy-overdraw passes.
 4. Use deterministic 1+1 initial probing (MIN_PROFILE_DURATION_COUNT=1,
-   100/0 bias, 85/15 post-probe seed, FAST_STEP_DELTA=10) and skip
-   attaching rp_entry on 31/32 converged passes (and 100% once locked),
-   eliminating steady-state WFI and autotune BO overhead while remaining
-   continuously adaptive.
+   100/0 bias, 85/15 post-probe seed, underflow-safe FAST_STEP_DELTA=10)
+   and skip attaching rp_entry on 31/32 converged passes (and 100% once
+   locked), eliminating steady-state WFI and autotune BO overhead while
+   remaining continuously adaptive.
 
 Inspired by UniXNU NativeAdrenoMetal M5.0 promoting TU_AUTOTUNE_ALGO=profiled
 as default.
@@ -181,7 +182,7 @@ as default.
              }
           } else {
              if (sysmem_ema.count < MIN_PROFILE_DURATION_COUNT || gmem_ema.count < MIN_PROFILE_DURATION_COUNT) {
-@@ -1208,18 +1233,18 @@
+@@ -1208,21 +1233,23 @@
                 sysmem_prob = sysmem_ema.count < gmem_ema.count ? PROBABILITY_PREFER_SYSMEM : PROBABILITY_PREFER_GMEM;
                 should_reset = true;
              } else {
@@ -204,8 +205,14 @@ as default.
 -
                 if (avg_gmem < avg_sysmem) {
                    if (sysmem_prob > FAST_MIN_PROBABILITY && sysmem_prob <= FAST_MAX_PROBABILITY)
-                      sysmem_prob = MAX2(sysmem_prob - FAST_STEP_DELTA, FAST_MIN_PROBABILITY);
-@@ -1263,17 +1288,23 @@
+-                     sysmem_prob = MAX2(sysmem_prob - FAST_STEP_DELTA, FAST_MIN_PROBABILITY);
++                     sysmem_prob = sysmem_prob > FAST_MIN_PROBABILITY + FAST_STEP_DELTA
++                                      ? sysmem_prob - FAST_STEP_DELTA
++                                      : FAST_MIN_PROBABILITY;
+                   else if (sysmem_prob > SLOW_MIN_PROBABILITY)
+                      sysmem_prob = MAX2(sysmem_prob - SLOW_STEP_DELTA, SLOW_MIN_PROBABILITY);
+                } else if (avg_sysmem < avg_gmem) {
+@@ -1263,17 +1290,23 @@
                       sysmem_prob = 0;
                    else
                       sysmem_prob = 100;
@@ -231,7 +238,7 @@ as default.
        }
  
      public:
-@@ -1418,12 +1449,13 @@
+@@ -1418,12 +1451,13 @@
        if (entry_config.test(metric_flag::SAMPLES) && at_config.is_enabled(algorithm::BANDWIDTH))
           bandwidth.update(entry.get_samples_passed());
        if (entry_config.test(metric_flag::TS)) {
@@ -249,7 +256,7 @@ as default.
  
              if (entry_config.test(metric_flag::TS_TILE) && at_config.test(mod_flag::PREEMPT_OPTIMIZE))
                 preempt_optimize.update_gmem(*this, entry.get_max_tile_duration());
-@@ -2017,7 +2049,14 @@
+@@ -2017,7 +2051,14 @@
           history.preempt_optimize.mark_as_latency_sensitive();
        }
     }
